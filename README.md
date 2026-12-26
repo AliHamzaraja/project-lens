@@ -1,155 +1,150 @@
-# Project Lens V2
+# Project Lens
 
-## PDF search and page citations
+**Ask questions about a PDF or four machine learning projects. Compare how two local models answer from the same evidence.**
 
-Start with the [local setup](#run-locally) below. If you already have the V1 environment, install the updated requirements and start the server from this folder. The public GitHub main branch may still contain V1. Use the downloaded V2 folder for these features.
+Project Lens retrieves up to three passages per question. In **Ask**, you can read those passages directly or request a cited answer from Qwen 2.5 7B or Llama 3.2 3B. In **Compare models**, both models receive the same passages in the same order. Open the sources, rate each answer and export the results as CSV.
+
+[Quick start](#quick-start) · [Model comparison](#model-comparison) · [Architecture](#architecture) · [API](#api) · [Evaluation guide](EVALUATION.md)
+
+![Illustration of the comparison view showing Qwen selecting an excerpt and Llama returning a related source without a verified answer](docs/compare-v21.svg)
+
+*Illustration of the v2.1 interface using responses from two earlier manual runs. The comparison dashboard did not produce these runs.*
+
+## Quick start
+
+### Search without downloading a model
+
+Use Python 3.12 on macOS or Linux. If you already have a checkout, start in the repository root and skip the first two lines.
 
 ```bash
-conda activate rag-project
+git clone https://github.com/AliHamzaraja/project-lens.git
+cd project-lens
+python3.12 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m unittest -v
 python -m uvicorn app:app --port 8003
 ```
 
-Open http://127.0.0.1:8003 and choose **Upload PDF**. Select a trusted PDF with selectable text. Ask a question using words from the document. Click a source title to open the original file at the corresponding page in a compatible browser PDF viewer. The first physical page is page 1. **Remove PDF** clears this document from the server cache and restores portfolio search.
+Open [Project Lens](http://127.0.0.1:8003), uncheck **Generate with Ollama** and ask **Why did JSON parsing failures decrease?** The matching note describes how increasing the sequence limit from 1,024 to 2,048 tokens reduced truncation. Failures fell from 8 to 3 across 84 prompts.
 
-For generated answers, start Ollama on your Mac, check the generation box and ask again. The default server uses keyword search. To add semantic ranking, stop the server and run the following with both models installed.
+The app searches a local snapshot of [12 notes](notes.json). Source links open the original projects on GitHub. It does not fetch repository updates at query time.
 
-```bash
-EMBED_MODEL=embeddinggemma CHAT_MODEL=llama3.2:3b python -m uvicorn app:app --port 8003
-```
+### Enable both models and hybrid search
 
-### Document handling
-
-- POST /documents accepts a multipart file field named `file`. It returns a random document ID, physical page count, skipped page numbers and chunk count.
-- Include `document_id` in POST /ask for PDF-only search. Omitting it selects the original portfolio. A citation such as [1] refers to source card 1. Each PDF card shows its actual page.
-- DELETE /documents/{key} removes the index. Files can be spooled temporarily during upload. The server keeps extracted text and indexes in process memory for the four latest uploads until removed, evicted or restarted. Reloading the tab loses the active ID. Use one server worker.
-- Pages are split into 180-word windows with a 30-word overlap within each page. The retriever uses a lexical threshold of 0.025 and returns up to three chunks. Optional dense search uses the same 55/45 blend as portfolio search. No persistent vector database or OCR is included.
-- Limits are 10 MiB, 100 pages and 500 chunks. Encrypted and image-only PDFs are rejected. Complex layouts can yield incorrect reading order. Use trusted documents locally. Model responses can contain errors. When enabled, embeddings and generation send text to the configured Ollama service.
-- The original 12 tests and six PDF tests run with EMBED_MODEL unset. The suite mocks model calls.
-
-### Run V2 alongside Docker V1
+Start [Ollama](https://ollama.com/download) on the host. Download the two chat models and the embedding model once.
 
 ```bash
-docker build -t project-lens:v2 .
-docker run --rm --name project-lens-v2 -p 127.0.0.1:8003:8000 -e OLLAMA_URL=http://host.docker.internal:11434 -e CHAT_MODEL=llama3.2:3b project-lens:v2
+ollama pull qwen2.5:7b
+ollama pull llama3.2:3b
+ollama pull embeddinggemma
 ```
 
-This Docker command enables optional local generation with keyword search. Add `-e EMBED_MODEL=embeddinggemma` before the image name for hybrid search. Choose either Docker or native Python on port 8003.
+Stop the previous server with **Ctrl+C**. Choose one launch method on port 8003.
 
-## Original portfolio mode
+**Python** · Run in the environment created above.
 
-**Ask questions about four machine learning experiments and inspect the evidence behind each answer.**
+```bash
+EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --port 8003
+```
 
-Project Lens is a local retrieval-augmented generation (RAG) app. It searches 12 curated experiment notes, links answers to the original research repositories, and uses Python for exact comparisons of classification errors.
+**Docker Desktop on Mac** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
-[Example results](#example-results) · [Architecture](#architecture) · [Run locally](#run-locally) · [Tests](#tests-and-limitations)
+```bash
+docker build -t project-lens:v2.1 .
+docker run --rm -p 127.0.0.1:8003:8000 \
+  -e OLLAMA_URL=http://host.docker.internal:11434 \
+  -e EMBED_MODEL=embeddinggemma \
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.1
+```
 
-![Project Lens shows 692 fewer mistakes for ConvNeXt-Tiny and the underlying confusion matrix counts](docs/project-lens.webp)
+Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
 
-## Example results
+## Model comparison
 
-| Question | What Project Lens returns | Source |
+1. Open **Compare models** and select **Project notes** for six built-in questions. You can also upload a PDF and enter up to 20 questions, one per line. The seven-question NVIDIA preset requires your own matching report.
+2. Choose **Compare both**. Expand the shared passages and check that the cited text supports each answer. A reference like `[2]` points to the second returned passage. Its PDF page number appears on the card.
+3. Rate each answer **Correct**, **Partial** or **Incorrect**. Export the CSV before refreshing or changing sources. The export includes passage text.
+
+### What the first manual trials showed
+
+These examples come from [earlier runs with one sample PDF](EVALUATION.md). They describe how the app handled that document. The report's claims have not been independently verified here.
+
+| Question | Qwen 2.5 7B | Llama 3.2 3B |
 | --- | --- | --- |
-| How many fewer mistakes did ConvNeXt-Tiny make than EfficientNetV2-S? | **692 fewer** on the same test set. The two models made 770 and 1,462 errors respectively. | [Test confusion matrices](https://github.com/AliHamzaraja/deepfake-detection/blob/main/results/test.json) |
-| Why did JSON parsing failures decrease? | The training sequence limit doubled from 1,024 to 2,048 tokens to reduce truncation. Failures fell from **8 to 3** across 84 prompts. | [Llama QLoRA](https://github.com/AliHamzaraja/llama-cti-qlora#readme) |
-| Did neighbors improve trajectory prediction? | Each graph model won on 6 of 12 videos. The paired tests found no statistically significant benefit from neighbor edges. | [Trajectory prediction](https://github.com/AliHamzaraja/trajectory-prediction#readme) |
-| What is the capital of France? | “I couldn't find enough evidence in the project notes.” | Outside the corpus |
+| Who was the interim CEO? | Selected the page 2 excerpt naming Colette Kress. | Found a related passage but returned no verified short answer. |
+| Why was Jensen Huang reinstated? | Described the board regaining confidence after further discussion. | Quoted the resignation and reinstatement dates without explaining why. |
 
-The numbers above describe the underlying experiments. The fourth repository, [Market Basket Analysis](https://github.com/AliHamzaraja/market-basket-analysis#readme), covers PySpark runtime and association rules. Browse all [12 notes](notes.json).
+The second example shows why a quote can be accurate yet miss the question. The two examples do not establish a model ranking. The dashboard separates generated responses, excerpts, unanswered questions, unavailable models and searches with no matches. **Valid source IDs** means the cited numbers exist. Human reviewers still need to check the claims.
+
+Model times include loading, queueing and retries. Ollama may serialize the two requests. Retrieval is timed separately. See [EVALUATION.md](EVALUATION.md) for the review procedure and known failure cases.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A["Browser or API client"] --> B["FastAPI · POST /ask"]
-    B -->|Supported count comparison in answer mode| C["Python · confusion matrices"]
-    C --> D["Calculated answer + source"]
-    B -->|Other questions| E["Vocabulary check and retrieval"]
-    N["12 notes · in-memory index"] --> E
-    E -->|No match| F["Insufficient evidence"]
-    E -->|Search mode| G["Up to 3 source cards"]
-    E -->|Answer mode with matches| H["Ollama · Llama 3.2 3B"]
-    H -->|Valid reference numbers| I["Answer + source cards"]
-    H -->|Invalid or missing references| J["Select a passage by ID"]
-    J -->|Valid selection| K["Exact passage + citation"]
-    J -->|No valid selection| F
-    H -->|Unknown| F
+    N["12 project notes"] --> R["Retrieve up to 3 passages"]
+    P["Uploaded PDF"] --> C["Extract text and split by page"]
+    C --> R
+    R -->|No match| X["Skip generation"]
+    R -->|Search only| S["Show sources"]
+    R -->|Ask| A["Selected model"]
+    R -->|Compare| B["Shared evidence"]
+    B --> Q["Qwen 2.5 7B"]
+    B --> L["Llama 3.2 3B"]
+    A --> V["Check citation IDs and retry if needed"]
+    Q --> V
+    L --> V
+    V --> D["Answer, excerpt or no verified answer"]
 ```
 
-### Engineering decisions
+- **Retrieval.** [FastAPI](app.py) uses scikit-learn TF-IDF cosine similarity. Hybrid ranking combines 55% lexical similarity and 45% embedding similarity. Minimum lexical scores of 0.09 for notes and 0.025 for PDF passages can exclude paraphrases.
+- **Page citations.** [PDF search](pdf_search.py) uses pypdf to extract text and splits each page into 180-word windows with 30 words of overlap. Window boundaries never cross pages.
+- **Answer checks.** If a generated answer lacks valid citation numbers, the app asks the model to select evidence once more. For PDFs, it checks that the selected quote occurs in the source.
+- **Ask shortcuts.** With generation enabled, Python handles supported confusion-matrix comparisons and can return a PDF section for an exact heading. Compare bypasses both shortcuts so the models handle those questions themselves.
 
-- **Keep arithmetic reproducible.** In an early trial, the model confused 17 fewer missed fakes with the total reduction in errors. The [comparison function](app.py) now sums false positives and missed fakes for each model. The example above follows directly from `(1,365 + 97) − (690 + 80) = 692`.
-- **Preserve exact terms during semantic search.** With embeddings enabled, the ranker combines 55% TF-IDF cosine similarity and 45% embedding cosine similarity. Each returned passage must also meet a minimum lexical score of 0.09.
-- **Make answers inspectable.** If a response lacks valid citation numbers, the model gets one retry to select a source. The server then quotes the selected note verbatim or declines to answer.
+### Why calculate classification errors in Python?
 
-## Technology stack
+An early response confused **17 fewer missed fakes** with the total reduction in mistakes. The [test confusion matrices](https://github.com/AliHamzaraja/deepfake-detection/blob/main/results/test.json) show that ConvNeXt-Tiny also produced 675 fewer false positives. The calculation is reproducible.
 
-| Layer | Tools |
+| Model | False positives | Missed fakes | Total mistakes |
+| --- | ---: | ---: | ---: |
+| EfficientNetV2-S | 1,365 | 97 | 1,462 |
+| ConvNeXt-Tiny | 690 | 80 | 770 |
+
+**1,462 − 770 = 692 fewer mistakes.** Try asking “How many fewer mistakes did ConvNeXt-Tiny make compared to EfficientNetV2-S?” in **Ask**.
+
+Other project sources include [Llama QLoRA](https://github.com/AliHamzaraja/llama-cti-qlora), [trajectory prediction](https://github.com/AliHamzaraja/trajectory-prediction) and [market basket analysis](https://github.com/AliHamzaraja/market-basket-analysis). The QLoRA experiment supplies evidence. The app uses the Ollama chat models you install.
+
+## API
+
+Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server is running.
+
+| Endpoint | Purpose |
 | --- | --- |
-| Web interface | [HTML, CSS and JavaScript](index.html) |
-| API | Python 3.12, FastAPI, Pydantic, Uvicorn |
-| Retrieval | scikit-learn, NumPy, optional EmbeddingGemma |
-| Local generation | Ollama, Llama 3.2 3B, HTTPX |
-| Packaging and tests | [Docker](Dockerfile), unittest, [GitHub Actions](.github/workflows/check.yml) |
+| `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
+| `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
+| `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
+| `DELETE /documents/{key}` | Remove the temporary index using the document ID. |
 
-## Run locally
-
-### Search without a model
-
-Use Python 3.12 on macOS or Linux.
+Include `document_id` in either question endpoint to search only that PDF. Omit it to search project notes.
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m uvicorn app:app --port 8000
-```
-
-Open [Project Lens](http://127.0.0.1:8000) or [interactive API docs](http://127.0.0.1:8000/docs). Select **Trajectory prediction** to see the retrieved notes.
-
-### Enable local generation and hybrid retrieval
-
-Stop the server with Ctrl+C. Start [Ollama](https://ollama.com/download) and run the following in the same environment. The initial model downloads require several GB of storage.
-
-```bash
-ollama pull llama3.2:3b
-ollama pull embeddinggemma
-EMBED_MODEL=embeddinggemma CHAT_MODEL=llama3.2:3b python -m uvicorn app:app --port 8000
-```
-
-Select **Generate a cited answer with local Ollama**. The chat model uses the standard Llama weights. The QLoRA experiment is part of the evidence collection. Omit `EMBED_MODEL` to keep keyword retrieval with chat enabled.
-
-Try the API from another terminal.
-
-```bash
-curl -s http://127.0.0.1:8000/ask \
+curl -s http://127.0.0.1:8003/compare \
   -H 'Content-Type: application/json' \
-  -d '{"question":"Why did JSON parsing failures decrease?","generate":true}'
+  -d '{"question":"Why did JSON parsing failures decrease?"}'
 ```
 
-### Docker Desktop on Mac
+## Tests and limits
 
-With Ollama running on the host and both models installed, run these commands from the repository root.
-
-```bash
-docker build -t project-lens:v2 .
-docker run --rm -p 127.0.0.1:8003:8000 \
-  -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=llama3.2:3b project-lens:v2
-```
-
-Open [the containerized app](http://127.0.0.1:8003). For search alone, use `docker run --rm -p 127.0.0.1:8003:8000 project-lens:v2` and leave generation unchecked.
-
-## Tests and limitations
-
-Run the [12 offline tests](test_app.py) in the Python environment.
+Run the offline suite in the Python environment.
 
 ```bash
 env -u EMBED_MODEL python -m unittest -v
 ```
 
-The suite covers retrieval, unsupported queries, API validation, numerical comparisons, citation recovery and service failures. It mocks model calls. Live model quality requires separate evaluation on unseen questions.
+The 30 tests cover [portfolio answers](test_app.py), [PDF handling](test_pdf.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
 
-The index is rebuilt at startup from a fixed snapshot. Vocabulary filtering can miss paraphrases. Citation checks validate reference numbers only, so compare generated claims with the displayed passages. Keep the app local because it has no authentication or rate limiting.
+- Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
+- Use one server worker. The process keeps up to four document indexes in memory. Remove a PDF to delete its index. Restarting clears all indexes. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
+- Questions are independent even when previous messages remain visible. Refreshing or changing sources clears the conversation and comparison results.
+- Keep the service on localhost. It has no authentication or rate limiting. When enabled, embeddings and generation send text to the configured Ollama host.
