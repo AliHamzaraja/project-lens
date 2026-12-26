@@ -1,4 +1,43 @@
-# Project Lens
+# Project Lens V2
+
+## PDF search and page citations
+
+Start with the [local setup](#run-locally) below. If you already have the V1 environment, install the updated requirements and start the server from this folder. The public GitHub main branch may still contain V1. Use the downloaded V2 folder for these features.
+
+```bash
+conda activate rag-project
+python -m pip install -r requirements.txt
+python -m unittest -v
+python -m uvicorn app:app --port 8003
+```
+
+Open http://127.0.0.1:8003 and choose **Upload PDF**. Select a trusted PDF with selectable text. Ask a question using words from the document. Click a source title to open the original file at the corresponding page in a compatible browser PDF viewer. The first physical page is page 1. **Remove PDF** clears this document from the server cache and restores portfolio search.
+
+For generated answers, start Ollama on your Mac, check the generation box and ask again. The default server uses keyword search. To add semantic ranking, stop the server and run the following with both models installed.
+
+```bash
+EMBED_MODEL=embeddinggemma CHAT_MODEL=llama3.2:3b python -m uvicorn app:app --port 8003
+```
+
+### Document handling
+
+- POST /documents accepts a multipart file field named `file`. It returns a random document ID, physical page count, skipped page numbers and chunk count.
+- Include `document_id` in POST /ask for PDF-only search. Omitting it selects the original portfolio. A citation such as [1] refers to source card 1. Each PDF card shows its actual page.
+- DELETE /documents/{key} removes the index. Files can be spooled temporarily during upload. The server keeps extracted text and indexes in process memory for the four latest uploads until removed, evicted or restarted. Reloading the tab loses the active ID. Use one server worker.
+- Pages are split into 180-word windows with a 30-word overlap within each page. The retriever uses a lexical threshold of 0.025 and returns up to three chunks. Optional dense search uses the same 55/45 blend as portfolio search. No persistent vector database or OCR is included.
+- Limits are 10 MiB, 100 pages and 500 chunks. Encrypted and image-only PDFs are rejected. Complex layouts can yield incorrect reading order. Use trusted documents locally. Model responses can contain errors. When enabled, embeddings and generation send text to the configured Ollama service.
+- The original 12 tests and six PDF tests run with EMBED_MODEL unset. The suite mocks model calls.
+
+### Run V2 alongside Docker V1
+
+```bash
+docker build -t project-lens:v2 .
+docker run --rm --name project-lens-v2 -p 127.0.0.1:8003:8000 -e OLLAMA_URL=http://host.docker.internal:11434 -e CHAT_MODEL=llama3.2:3b project-lens:v2
+```
+
+This Docker command enables optional local generation with keyword search. Add `-e EMBED_MODEL=embeddinggemma` before the image name for hybrid search. Choose either Docker or native Python on port 8003.
+
+## Original portfolio mode
 
 **Ask questions about four machine learning experiments and inspect the evidence behind each answer.**
 
@@ -61,8 +100,6 @@ flowchart TD
 Use Python 3.12 on macOS or Linux.
 
 ```bash
-git clone https://github.com/AliHamzaraja/project-lens.git
-cd project-lens
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -96,14 +133,14 @@ curl -s http://127.0.0.1:8000/ask \
 With Ollama running on the host and both models installed, run these commands from the repository root.
 
 ```bash
-docker build -t project-lens .
-docker run --rm -p 127.0.0.1:8002:8000 \
+docker build -t project-lens:v2 .
+docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=llama3.2:3b project-lens
+  -e CHAT_MODEL=llama3.2:3b project-lens:v2
 ```
 
-Open [the containerized app](http://127.0.0.1:8002). For search alone, use `docker run --rm -p 127.0.0.1:8002:8000 project-lens` and leave generation unchecked.
+Open [the containerized app](http://127.0.0.1:8003). For search alone, use `docker run --rm -p 127.0.0.1:8003:8000 project-lens:v2` and leave generation unchecked.
 
 ## Tests and limitations
 
