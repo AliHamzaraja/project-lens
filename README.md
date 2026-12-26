@@ -50,11 +50,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.1 .
+docker build -t project-lens:v2.2 .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.1
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.2
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -97,7 +97,7 @@ flowchart TD
     V --> D["Answer, excerpt or no verified answer"]
 ```
 
-- **Retrieval.** [FastAPI](app.py) uses scikit-learn TF-IDF cosine similarity. Hybrid ranking combines 55% lexical similarity and 45% embedding similarity. Minimum lexical scores of 0.09 for notes and 0.025 for PDF passages can exclude paraphrases.
+- **Retrieval.** [FastAPI](app.py) uses scikit-learn TF-IDF cosine similarity. Hybrid ranking combines 55% lexical similarity and 45% embedding similarity. Project notes require a lexical score of 0.09. PDF search first looks for a score of at least 0.025 and can fall back to [related terms or embeddings](EVALUATION.md#pdf-retrieval-in-v22).
 - **Page citations.** [PDF search](pdf_search.py) uses pypdf to extract text and splits each page into 180-word windows with 30 words of overlap. Window boundaries never cross pages.
 - **Answer checks.** If a generated answer lacks valid citation numbers, the app asks the model to select evidence once more. For PDFs, it checks that the selected quote occurs in the source.
 - **Ask shortcuts.** With generation enabled, Python handles supported confusion-matrix comparisons and can return a PDF section for an exact heading. Compare bypasses both shortcuts so the models handle those questions themselves.
@@ -142,7 +142,7 @@ Run the offline suite in the Python environment.
 env -u EMBED_MODEL python -m unittest -v
 ```
 
-The 30 tests cover [portfolio answers](test_app.py), [PDF handling](test_pdf.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
+The 38 tests cover [portfolio answers](test_app.py), [PDF handling](test_pdf.py), [PDF retrieval](test_retrieval.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
 
 - Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
 - Use one server worker. The process keeps up to four document indexes in memory. Remove a PDF to delete its index. Restarting clears all indexes. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
