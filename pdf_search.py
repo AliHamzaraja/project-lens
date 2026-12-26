@@ -54,13 +54,63 @@ def extract(raw, page_lines=None):
         raise HTTPException(422, "Could not read this PDF. Try exporting it again.") from error
 
 
+# Keep short ampersand names as a single feature. Original text stays intact
+# for citations and embeddings.
+TOKEN = r"(?u)\b(?:\w+(?:&\w+)+|\w{2,})\b"
+MIN_LEXICAL = .025
+MIN_SEMANTIC = .60
+MIN_MARGIN = .04
+
+
+def normalize_terms(text):
+    return re.sub(r"\b([a-z])\s*&\s*([a-z])\b", r"\1&\2", text.lower())
+
+
+def expand_risk_terms(terms):
+    """Only expand a general request. Avoid dropping a specific subject."""
+    words = set(terms) - {"thing", "things", "parts", "part", "main", "biggest", "major", "report", "document", "business", "company", "future"}
+    if words and words <= {"worry", "worries", "worried", "bad", "downsides",
+                           "drawbacks", "problems", "disadvantages", "negatives", "risks", "challenges", "risk"}:
+        return "risks concerns exposure drawbacks limitations weaknesses downside pressure commitments unused capacity failures challenges"
+    return None
+
+
+# A short verbatim span can disambiguate similar figures in flattened PDF tables.
+def evidence_span(question, text):
+    q = question.lower().strip(" ?.")
+    multiple = re.search(r"\b(\d+(?:\.\d+)?)\s*[x×](?!\w)", q)
+    amount = r"\$[\d,]+(?:\.\d+)?\s*(?:billion|million|trillion|[bmt])\b"
+    if multiple and "revenue" in q and "multiple" in q and re.search("revenue needed|required revenue", text, re.I):
+        pattern = r"(?<![\d.])" + re.escape(multiple[1]) + r"\s*[x×]\s+" + amount
+        kind = "Revenue at requested multiple"
+    elif re.fullmatch(r"how much (?:money )?did [\w.-]+ raise", q):
+        pattern = (r"\b" + re.escape(q.split()[-2]) + r" received (?:about |approximately )?" + amount +
+                   r" gross\.(?: [^.]{0,75}?" + amount + r" net[^.]{0,90}\.)?")
+        kind = "Issuer proceeds"
+    elif re.fullmatch(r"when can (?:existing )?(?:shareholders|holders|investors) sell (?:more |their )?shares", q):
+        pattern = r"Earliest release date.{1,350}?Scheduled(?: [A-Za-z]+ \d{1,2}, \d{4} [\d,.]+ (?:million|billion) Scheduled)*(?:.{0,240}?Actual sales may be smaller\.)?"
+        kind = "Earliest release dates"
+    else:
+        # Match a segment named in the query, without assuming the company or value.
+        segment = re.fullmatch(r"(?:what (?:is|was) (?:the )?)?([\w-]+(?: [\w-]+){0,3}?) (?:revenue |sales )?(share|revenue|sales)", q)
+        if not segment:
+            return None
+        pattern = r"\b" + re.escape(segment[1]) + r"\s+" + amount + r"\s*/\s*\d+(?:\.\d+)?%"
+        kind = "Segment share" if segment[2] == "share" else "Segment sales"
+    match = re.search(pattern, text, re.I)
+    if match:
+        return {"label": kind, "quote": match[0]}
+    return None
+
+
 class Document:
     def __init__(self, raw, name, embed=None):
         self.page_lines = {}
         self.pages, self.skipped, self.chunks = extract(raw, self.page_lines)
         self.name = name
         texts = [text for _, text in self.chunks]
-        self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+        self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2),
+                                          token_pattern=TOKEN, preprocessor=normalize_terms)
         try:
             self.index = self.vectorizer.fit_transform(texts)
         except ValueError as error:
@@ -100,22 +150,66 @@ class Document:
         return excerpt
 
     def search(self, question):
-        query = self.vectorizer.transform([question])
-        if not query.nnz:
+        vectorizer = self.vectorizer
+        terms = {t for t in vectorizer.build_analyzer()(question) if " " not in t}
+        if not terms:
             return []
-        lexical = cosine_similarity(query, self.index)[0]
-        scores = lexical
+        known = terms.intersection(vectorizer.vocabulary_)
+        # A single generic term like "capital" is weak evidence when the
+        # named subject following a preposition is absent from this PDF.
+        subjects = re.findall(r"\b(?i:of|for|in|about)\s+([A-Z][a-z]{2,})\b", question)
+        if len(known) <= 1 and any(w.lower() in terms - known for w in subjects):
+            return []
+
+        def similarity(text):
+            return cosine_similarity(vectorizer.transform([text]), self.index)[0]
+
+        lexical = similarity(question)
+        method = "hybrid" if self.dense is not None else "keyword"
+        # Allow a report-wide risk question to name the document subject.
+        subject = re.fullmatch(r"(?:what are (?:the )?)?(?:major |biggest |main )?(?:risks|challenges) facing (\w+)[?]?", question.strip(), re.I)
+        if subject and subject[1].lower() in known and subject[1].lower() in self.name.lower():
+            expanded = expand_risk_terms({"risks"})
+        else:
+            expanded = expand_risk_terms(terms)
+        if expanded and not known.intersection({"bad", "worry", "drawbacks", "downsides"}):
+            related = similarity(expanded)
+            if related.max() >= MIN_LEXICAL:
+                lexical = related
+                method = "expanded"
+
+        # Search the full index for requested table rows before the top-three cut.
+        spans = {i: span for i, (_, body) in enumerate(self.chunks)
+                 if (span := evidence_span(question, body))}
+
+        if len({span["quote"] for span in spans.values()}) > 1:
+            spans.clear()  # Do not choose arbitrarily across periods.
+
+        # Embed the user's actual question even when no indexed term matched.
+        dense = None
         if self.dense is not None:
-            scores = .55 * lexical + .45 * cosine_similarity(self.embed([question]), self.dense)[0]
+            dense = cosine_similarity(self.embed([question]), self.dense)[0]
+
+        if spans or lexical.max() >= MIN_LEXICAL:
+            scores = lexical if dense is None else .55 * lexical + .45 * dense
+            ranked = [i for i in np.argsort(-scores) if i in spans or lexical[i] >= MIN_LEXICAL]
+            indices = sorted(ranked, key=lambda i: i not in spans)[:3]
+        else:
+            if dense is None or dense.max() < MIN_SEMANTIC:
+                return []
+            # Reject uniformly similar results rather than always returning
+            # the nearest chunk. Only offer the strongest semantic candidate.
+            if len(dense) > 1 and dense.max() - np.median(dense) < MIN_MARGIN:
+                return []
+            method, scores, indices = "semantic", dense, [int(dense.argmax())]
+
         hits = []
-        for i in np.argsort(-scores):
-            if lexical[i] < .025:
-                continue
+        for i in indices:
             page, body = self.chunks[i]
             hits.append(dict(title=f"{self.name} · Page {page}", text=body,
-                             page=page, score=round(float(scores[i]), 3)))
-            if len(hits) == 3:
-                break
+                             page=page, score=round(float(scores[i]), 3), method=method))
+            if i in spans:
+                hits[-1]["focus"] = spans[i]
         return hits
 
 
