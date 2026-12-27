@@ -134,13 +134,75 @@ footer p{margin-bottom:10px}
 }
 @media(max-height:480px){.composer{position:static}}
 @media(prefers-reduced-motion:reduce){.pending:after{animation:none}}
+#libraryToggle,#closeDrawer,.deleteSaved{padding:7px;display:grid;place-items:center;border:0;background:transparent;color:var(--sub);border-radius:8px}
+#libraryToggle:hover,#closeDrawer:hover{background:var(--pale);color:var(--green)}
+body.hasLibrary header{position:sticky;top:0;z-index:8;background:white}
+.hasLibrary .bar{width:auto;margin:0 26px}
+#workspace{display:grid;grid-template-columns:minmax(0,1fr)}
+#workspace main{margin-top:0;min-width:0}
+#rail{display:none}
+.hasLibrary:not(.folded) #workspace{grid-template-columns:clamp(290px,23vw,344px) minmax(0,1fr)}
+.hasLibrary:not(.folded) #rail{display:block;background:#fff;border-right:1px solid var(--line)}
+#library{position:sticky;top:75px;display:flex;flex-direction:column;padding:26px 18px 18px;height:calc(100dvh - 75px);gap:16px}
+#library h2{font-size:18px;display:flex;align-items:center;gap:9px}
+#libraryCount{font:600 12px/22px system-ui;color:var(--green);background:var(--pale);border-radius:20px;padding:0 8px}
+#library #closeDrawer{display:none}
+#addSaved{height:42px;flex:none}
+#findBox{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:#fafbf9;color:var(--sub);padding:0 12px;gap:8px}
+#findBox:focus-within{border-color:var(--green);box-shadow:0 0 0 2px var(--pale)}
+#findPDF{font:inherit;font-size:14px;min-width:0;width:100%;padding:10px 0;border:0;outline:none;background:transparent;color:var(--ink)}
+#selectionBar{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px}
+#selectionBar label{display:flex;align-items:center;gap:6px}
+#selectionBar button{font-size:13px;padding:9px 12px}
+#selectionBar input,.savedRow input{width:16px;height:16px;flex:none;accent-color:var(--green);cursor:pointer}
+.savedRow input{margin-left:8px}
+.savedRow .openSaved svg{display:none}
+#savedList{overflow-y:auto;min-height:0;overscroll-behavior:contain}
+.savedRow{display:flex;align-items:center;border-radius:11px;padding-right:5px;margin:0 0 5px;border:1px solid transparent}
+.savedRow:hover{background:#f4f7f4}
+.savedRow.active{background:#e5f3ec;border-color:#b6d9cb}
+.openSaved{display:flex;flex:1;min-width:0;align-items:center;text-align:left;gap:10px;background:transparent;border:0;padding:12px 6px 12px 9px}
+.openSaved:hover{background:transparent}
+.openSaved:disabled{opacity:1;cursor:default;color:var(--green)}
+.openSaved svg{flex:none;color:var(--green)}
+.savedInfo{min-width:0}
+.savedInfo strong{font-size:14px;font-weight:600;overflow-wrap:anywhere;display:block;line-height:1.35}
+.savedInfo small{display:block;font-size:12px;font-weight:400;margin-top:4px}
+.savedRow .deleteSaved:hover{color:#9d3535;background:#ffeded}
+#libraryFoot{margin-top:auto;padding-top:14px;border-top:1px solid var(--line);font-size:12px}
+#drawer{border:0;padding:0;margin:0;background:white;color:var(--ink);width:min(340px,90vw);max-height:none;height:100dvh}
+#drawer::backdrop{background:#0e302f66}
+#drawer #library{height:100%;position:static}
+#drawer #closeDrawer{display:grid}
+body:has(#drawer[open]){overflow:hidden}
+@media(max-width:960px){
+ .hasLibrary:not(.folded) #workspace{grid-template-columns:minmax(0,1fr)}
+ .hasLibrary:not(.folded) #rail{display:none}
+ .hasLibrary .bar{margin:0 4%}
+}
+@media(max-width:420px){.hasLibrary .bar small{display:none}}
 </style></head>
 <body>
 <header><div class="wrap bar">
-<div class="brand"><span class="pl" aria-hidden="true">P<span>L</span></span>Project Lens</div>
+<div class="brand"><button id="libraryToggle" hidden aria-controls="library" aria-label="Document library"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M9 3v18"/></svg></button><span class="pl" aria-hidden="true">P<span>L</span></span>Project Lens</div>
 <nav aria-label="Workspace"><button id="askTab" aria-pressed="true">Ask</button><button id="compareTab" aria-pressed="false">Compare models</button></nav>
 <small><span class="dot"></span>Runs locally</small>
 </div></header>
+<dialog id="drawer" aria-label="Document library"></dialog>
+<div id="workspace">
+<div id="rail">
+<aside id="library" hidden aria-label="Document library">
+<div class="head"><h2>Document library <span id="libraryCount"></span></h2>
+<button id="closeDrawer" aria-label="Close library">✕</button></div>
+<button class="primary" id="addSaved">＋ Upload PDF</button>
+<label id="findBox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="findPDF" type="search" placeholder="Find a document" aria-label="Find a document"></label>
+<div id="selectionBar"><label><input type="checkbox" id="selectAll">All PDFs</label>
+<button class="primary" id="applyGroup" disabled>Use selected (0)</button></div>
+<div id="savedList"></div>
+<p id="emptyList" class="muted" hidden></p>
+<p class="muted" id="libraryFoot">Click a title to open one PDF. Tick boxes and choose Use selected to search several.</p>
+</aside>
+</div>
 <main class="wrap">
 <div class="hero">
 <svg id="waves" viewBox="0 0 500 170" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -165,6 +227,7 @@ footer p{margin-bottom:10px}
 <button id="clear" hidden class="link">Remove PDF</button><button id="pick">Upload PDF ↑</button>
 </div>
 <div id="notice" role="alert"></div>
+<button hidden id="past" class="link"></button>
 <div id="chat" hidden>
 <div class="head"><h2 id="chatTitle">Explore a topic</h2><button class="link" id="reset" hidden>Clear chat</button></div>
 <div id="suggestions"></div>
@@ -182,23 +245,23 @@ footer p{margin-bottom:10px}
 <option value="auto">Automatic</option>
 <option value="model">Model selects</option>
 </select></label></div>
-<small id="citationHelp">For supported calculations and single table counts, Automatic adds the citation after checking the answer. Model selects tests the answer and citation together.</small>
+<small id="citationHelp">Date checks use automatic citations. For supported calculations and single table counts, Automatic adds the citation after checking the answer. Model selects tests the answer and citation together.</small>
 <textarea id="questions" rows="2" aria-label="Questions, one per line" placeholder="Enter your questions, one per line…" maxlength="11000"></textarea>
 <div class="head"><small id="count"></small><div class="row"><button hidden id="stop">Stop after this pair</button><button class="primary" id="run">Compare both →</button></div></div>
 <div id="progress" role="status"></div>
 </div>
-<div class="head"><h2>Session results</h2><div class="row"><button id="discard" class="link" disabled>Clear results</button><button id="export" disabled>Export CSV ↓</button></div></div>
+<div class="head"><h2 id="resultsTitle">Session results</h2><div class="row"><button id="discard" class="link" disabled>Clear results</button><button id="export" disabled>Export CSV ↓</button></div></div>
 <div id="report"></div>
 <details><summary>How to read these results</summary>
 <p>Model time includes loading, queueing at Ollama and retries. Both requests start together, but Ollama may run them in sequence. Averages exclude unavailable models and questions with no matches.</p>
 <p>Reviewed accuracy counts Correct ratings divided by all ratings, including Partial and Incorrect. Unrated rows and searches with no matches are excluded.</p>
 <p>Generated answers have valid passage numbers. Excerpts copy source text. Neither check proves that a claim is correct. Review the evidence and rate each response yourself.</p>
-<p>Relevance is a similarity score, not a probability. Comparison skips direct heading and calculator shortcuts. Results stay in this tab until you clear them, refresh or change sources.</p></details>
+<p>Relevance is a similarity score, not a probability. Comparison skips direct heading and calculator shortcuts. Library PDFs keep comparisons until you clear them or delete the PDF. Demo and temporary results stay in this tab.</p></details>
 <div id="runs"></div>
 </div>
 <footer><p id="sessionHint" hidden>Each question is independent. Changing sources clears this session. Export before leaving. CSV files include source text.</p>
 Built by Ali Hamza &nbsp; · &nbsp; <a href="https://github.com/AliHamzaraja/project-lens" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
-</main>
+</main></div>
 <script>
 
 const $=s=>document.querySelector(s), out=$('section'), input=$('input[type=text]');
@@ -226,6 +289,8 @@ function labelFor(data){
   return name+' · no verified answer';
 }
 let demoMode=false, doc=null, blobURL=null, seq=0;
+const urls=new Map();
+const sourcePayload=()=>doc?.ids?{document_ids:doc.ids}:{document_id:doc?.document_id??null};
 function busy(value){
   for(const el of [pick,clearPDF,$('#upload'),$('#demo'),$('form button'),$('#run'),$('#reset'),$('#discard'),...document.querySelectorAll('#suggestions button')]) el.disabled=value;
   locked=value;$("#discard").disabled=value||!runs.length;
@@ -236,19 +301,32 @@ async function request(url,options){
   if(!response.ok) throw Error(typeof data.detail==='string'?data.detail:'Check your question or PDF.');
   return data;
 }
-function showSource(next,localFile,demo=false){
+const historyURL=key=>'/documents/'+encodeURIComponent(key)+'/comparisons';
+async function showSource(next,localFile,demo=false){
+  const past=next?.saved?await request(historyURL(next.document_id),{cache:'no-store'}):[];
   demoMode=demo;
   seq++;
+  for(const url of urls.values())URL.revokeObjectURL(url);
+  urls.clear();
+  if(next?.ids){
+    for(const [key,f] of localFile)urls.set(key,URL.createObjectURL(f));
+    localFile=null;
+  }
   if(blobURL) URL.revokeObjectURL(blobURL);
   blobURL=localFile?URL.createObjectURL(localFile):null;
   doc=next; out.textContent='';input.value='';
   resetSession();
+  $('#resultsTitle').textContent=doc?.saved?'Comparison history':'Session results';
+  $('#sessionHint').textContent=doc?.saved?'Comparisons are saved for this exact selection. Ask chats are temporary. CSV exports include source text.':'Each question is independent. Changing sources clears this session. CSV exports include source text.';
+  for(const data of past){runs.push(data);displayRun(data)}
+  summary();
   clearPDF.hidden=!doc&&!demoMode;
-  clearPDF.textContent=demoMode?'Exit demo':'Remove PDF';
+  clearPDF.textContent=demoMode?'Exit demo':doc?.ids?'Close selection':doc?.saved?'Close PDF':'Remove PDF';
   $('#source').textContent=doc?doc.name:'Demo · Project notes';
-  $('#meta').textContent=doc?doc.pages+' pages · '+doc.chunks+' passages'+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):''):'Sample passages';
-  pick.textContent=doc?'Replace PDF':'Upload PDF ↑';
-  input.placeholder=doc?'Ask a question about this document…':'Ask about the demo notes…';
+  const cacheLabel={saved:' · Embeddings saved locally',reused:' · Saved embeddings reused'};
+  $('#meta').textContent=doc?doc.pages+' pages · '+doc.chunks+' passages'+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
+  pick.textContent=doc&&!doc.saved?'Replace PDF':'Upload PDF ↑';
+  input.placeholder=doc?.ids?'Ask about the selected PDFs…':doc?'Ask a question about this document…':'Ask about the demo notes…';
   switchView(comparing);
 }
 pick.onclick=$('#upload').onclick=()=>file.click();
@@ -257,7 +335,7 @@ $('#demo').onclick=async()=>{
   busy(true);notice.textContent='';
   try{
     const data=await request('/demo/topics');
-    showSource(null,null,true);
+    await showSource(null,null,true);dismissDrawer();
     $('#meta').textContent=data.count+' passages';
     const cards=$('#suggestions');cards.replaceChildren();
     for(const topic of data.topics){
@@ -276,14 +354,42 @@ drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{
   e.preventDefault();drop.classList.remove('over');
   if(locked)return;
-  const files=e.dataTransfer.files;
-  if(files.length!==1||!/[.]pdf$/i.test(files[0].name)){notice.textContent='Drop one PDF file at a time.';return}
-  return uploadFile(files[0]);
+  return uploadMany(Array.from(e.dataTransfer.files));
 };
 const erase=id=>request('/documents/'+encodeURIComponent(id),{method:'DELETE'});
 file.onchange=()=>{
-  const f=file.files[0];file.value='';return uploadFile(f);
+  const files=Array.from(file.files);file.value='';return uploadMany(files);
 };
+async function activateItems(items,files){
+  if(items.length===1)return showSource(items[0],files.get(items[0].document_id));
+  const ids=items.map(x=>x.document_id).sort();
+  const total=field=>items.reduce((n,x)=>n+x[field],0);
+  await showSource({saved:true,document_id:ids.join('~'),ids,
+    name:items.map(x=>x.name).join(' · '),pages:total('pages'),chunks:total('chunks'),skipped:[]},files);
+}
+async function uploadMany(files){
+  if(locked||!files.length)return;
+  if(files.length===1)return uploadFile(files[0]);
+  if(!file.multiple){notice.textContent='Enable the document library to upload multiple PDFs.';return}
+  if(!allowChange())return;
+  busy(true);
+  const items=new Map(), originals=new Map(), errors=[];
+  try{
+    for(const [i,f] of files.entries()){
+      notice.textContent='Indexing '+(i+1)+' of '+files.length+' · '+f.name;
+      try{
+        if(!/[.]pdf$/i.test(f.name)||f.size>10485760)throw Error('Choose a PDF up to 10 MB.');
+        const body=new FormData();body.append('file',f);
+        const item=await request('/documents',{method:'POST',body});
+        items.set(item.document_id,item);originals.set(item.document_id,f);
+      }catch(e){errors.push(f.name+' — '+e.message)}
+    }
+    if(items.size)await activateItems([...items.values()],originals);
+    $('#findPDF').value='';
+    await refreshLibrary();
+    notice.textContent=errors.join(' · ');
+  }catch(e){notice.textContent=e.message}finally{busy(false)}
+}
 async function uploadFile(f){
   if(!f||locked)return;
   if(f.size>10485760){notice.textContent='Choose a PDF up to 10 MB.';return}
@@ -292,15 +398,20 @@ async function uploadFile(f){
   busy(true);notice.textContent='Reading pages and building the search index…';
   try{
     const next=await request('/documents',{method:'POST',body});
-    const old=doc; showSource(next,f);notice.textContent='';
-    if(old)await erase(old.document_id);
+    const old=doc; await showSource(next,f);notice.textContent='';
+    if(old&&!old.saved)await erase(old.document_id);
+    if(next.saved){
+      $('#findPDF').value='';
+      await refreshLibrary();
+      if(next.duplicate)notice.textContent='Already saved. Opened the existing copy.';
+    }
   }catch(e){notice.textContent=e.message}
   finally{busy(false)}
 };
 clearPDF.onclick=async()=>{
   if(!allowChange())return;
   busy(true);
-  try{if(doc)await erase(doc.document_id);showSource(null,null);notice.textContent=''}
+  try{if(doc&&!doc.saved)await erase(doc.document_id);await showSource(null,null);notice.textContent='';await refreshLibrary()}
   catch(e){notice.textContent=e.message}
   finally{busy(false);if(!doc&&!demoMode)$('#upload').focus()}
 };
@@ -319,7 +430,7 @@ function showPassages(turn, data){
   data.sources.forEach((s,i)=>{
     const card=document.createElement('article');
     const a=block('a','','['+(i+1)+'] '+s.title+' ↗');
-    a.href=s.page?blobURL+'#page='+s.page:s.url;
+    a.href=s.page?(urls.get(s.document_id)||blobURL)+'#page='+s.page:s.url;
     a.target='_blank';
     a.rel='noopener noreferrer';
     const title=block('div','head','');title.append(a);
@@ -374,7 +485,7 @@ $('form').onsubmit=async e=>{
   reveal(turn);
   try{
     const data=await request('/ask',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({question,generate,chat_model,document_id:doc?.document_id??null})});
+      body:JSON.stringify({question,generate,chat_model,...sourcePayload()})});
     if(id!==seq)return;
     byline.textContent='PROJECT LENS · '+labelFor(data)+' · '+((performance.now()-started)/1000).toFixed(2)+' s';
     reply.textContent=data.answer;
@@ -402,6 +513,7 @@ let comparing=false,locked=false,stopping=false;
 function switchView(value){
  comparing=value;
  const ready=!!doc||demoMode;
+ $('#past').hidden=value||!doc?.saved||!runs.length;
  $('#welcome').hidden=ready;
  $('#activeSource').hidden=$('#sessionHint').hidden=!ready;
  $('#citationChoice').hidden=$('#citationHelp').hidden=!doc;
@@ -410,10 +522,14 @@ function switchView(value){
  $('#askTab').setAttribute('aria-pressed',String(!value));
  $('#compareTab').setAttribute('aria-pressed',String(value));
  $('h1').textContent=value?'Compare local models.':demoMode?'Explore the demo.':'Chat with your documents.';
- $('#intro').textContent=value?'Qwen 2.5 7B and Llama 3.2 3B answer from the same passages.':
+ $('#intro').textContent=doc?.ids?doc.ids.length+' PDFs selected. Check the file and page for each claim.':value?'Qwen 2.5 7B and Llama 3.2 3B answer from the same passages.':
    demoMode?'Ask about the projects using the sample notes.':doc?'Answers use only the selected document.':'Ask questions and check each answer against the original pages.';
  window.scrollTo(0,0);
 }
+$('#past').onclick=()=>{
+ switchView(true);
+ $('#resultsTitle').scrollIntoView({block:'center'});
+};
 $('#askTab').onclick=()=>switchView(false);
 $('#compareTab').onclick=()=>switchView(true);
 function resetChat(){
@@ -422,12 +538,20 @@ function resetChat(){
 }
 $('#reset').onclick=resetChat;
 function allowChange(){
+ if(doc?.saved)return !out.childElementCount||confirm('Changing PDFs clears this Ask chat. Comparisons stay saved. Continue?');
  return !(runs.length||out.childElementCount)||confirm('Changing the source clears chat and comparisons. Continue?');
 }
 function clearResults(){
  runs.length=0;$('#runs').replaceChildren();progress.textContent='';summary();
 }
-$('#discard').onclick=()=>{if(confirm('Clear all comparison results for this session?'))clearResults()};
+$('#discard').onclick=async()=>{
+ if(locked||!confirm(doc?.saved?'Permanently clear all comparisons and ratings for this selection? Files will remain saved.':'Clear all comparison results for this session?'))return;
+ busy(true);
+ try{
+  if(doc?.saved)await request(historyURL(doc.document_id),{method:'DELETE'});
+  clearResults();
+ }catch(e){notice.textContent=e.message}finally{busy(false)}
+};
 function resetSession(){
  resetChat();clearResults();clearQuestions();
 }
@@ -448,6 +572,8 @@ function groupKey(d){
 }
 const groupLabels={math_auto:'Arithmetic · Automatic citations',math_model:'Arithmetic · Model-selected citations',auto:'Table counts · Automatic citations',model:'Table counts · Model-selected citations',not_applicable:'Other questions'};
 function summary(){
+ $('#past').textContent='View comparison history ('+runs.length+') →';
+ $('#past').hidden=comparing||!doc?.saved||!runs.length;
  $('#export').disabled=!runs.length;$('#discard').disabled=locked||!runs.length;
  const report=$('#report');
  report.replaceChildren();
@@ -491,9 +617,10 @@ const modes={generated:'Generated',extractive:'Excerpt',offline:'Unavailable',ab
 function displayRun(data){
  const box=block('div','run','');
  const head=block('div','head','');
- head.append(block('span','tag','Question '+runs.length),block('small','',data.retrieval+' · Retrieval '+data.retrieval_seconds.toFixed(3)+' s · Total '+data.seconds.toFixed(2)+' s'));
+ head.append(block('span','tag','Question '+runs.length+(data.at?' · '+new Date(data.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'')),block('small','',data.retrieval+' · Retrieval '+data.retrieval_seconds.toFixed(3)+' s · Total '+data.seconds.toFixed(2)+' s'));
  box.append(head,block('h3','',data.question));
  if(groupKey(data)!=='not_applicable')box.append(block('small','muted',groupLabels[groupKey(data)]));
+ if(data.missing?.length)box.append(block('p','muted','No matching passages in '+data.missing.join(', ')+'.'));
  if(data.calculation)box.append(block('p','muted','Python check · '+data.calculation.answer));
  if(!data.results.length)box.append(block('p','muted','No matching passages. Neither model ran.'));
  else{
@@ -504,7 +631,19 @@ function displayRun(data){
    const review=block('label','head review','Your rating');
    const select=document.createElement('select');
    for(const name of ['Unreviewed','Correct','Partial','Incorrect'])select.add(new Option(name,name==='Unreviewed'?'':name));
-   select.onchange=()=>{r.rating=select.value;summary()};
+   select.value=r.rating||'';
+   select.onchange=async()=>{
+    const key=doc?.document_id;
+    select.disabled=true;
+    try{
+     if(data.history_id)await request(historyURL(key)+'/'+data.history_id,{method:'PATCH',
+       headers:{'Content-Type':'application/json'},body:JSON.stringify({model:r.model,rating:select.value})});
+     r.rating=select.value;summary();
+    }catch(e){
+     select.value=r.rating||'';
+     if(key===doc?.document_id)notice.textContent='Rating was not saved. '+e.message;
+    }finally{select.disabled=false}
+   };
    review.append(select);
    card.append(title,block('small','',modes[r.mode]+' · '+r.citation+(r.retry?' · Retry':'')),block('p','reply',r.answer));
    if(r.retry_reason)card.append(block('small','muted','First attempt · '+r.retry_reason.replaceAll('_',' ')));
@@ -512,7 +651,7 @@ function displayRun(data){
    grid.append(card);
   }
   box.append(grid);
-  const focus=data.sources[0]?.focus;
+  const focus=doc?.ids?null:data.sources[0]?.focus;
   if(focus){
    const note=block('div','evidence','');
    note.append(block('strong','',focus.label+' · PDF page '+data.sources[0].page+' [1]'),
@@ -540,8 +679,8 @@ $('#run').onclick=async()=>{
   for(const question of batch){
    progress.textContent='Comparing '+(done+1)+' of '+batch.length+' · Waiting for both models';
    const data=await request('/compare',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question,document_id:doc?.document_id??null,table_citation:policy})});
-   data.preset=submittedPreset;data.at=new Date().toISOString();
+    body:JSON.stringify({question,...sourcePayload(),table_citation:policy,preset:submittedPreset})});
+   data.preset=submittedPreset;data.at??=new Date().toISOString();
    runs.push(data);done++;displayRun(data);summary();
    if(stopping)break;
   }
@@ -567,7 +706,7 @@ function csv(){
  for(const d of runs){
   for(const r of d.results.length?d.results:[{mode:'no_matches'}]){
    rows.push([d.at,d.preset,d.question,d.source,d.retrieval,d.retrieval_seconds,d.seconds,r.model,r.seconds,r.mode,r.retry,r.citation,r.rating,r.answer,JSON.stringify(d.sources),'',r.retry_reason,r.reason,d.calculation?.answer,
-    d.table_citation,r.reason==='cell_verified'?(d.table_citation==='auto'?'backend':'model'):
+    d.table_citation,r.reason==='schedule_verified'?'backend':r.reason==='cell_verified'?(d.table_citation==='auto'?'backend':'model'):
     r.reason==='arithmetic_verified'?(d.arithmetic_citation==='auto'?'backend':'model'):'',d.arithmetic_citation]);
   }
  }
@@ -579,4 +718,126 @@ $('#export').onclick=()=>{
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 };
 resetSession();switchView(false);
+const library=$('#library'), savedList=$('#savedList');
+const drawer=$('#drawer'), toggle=$('#libraryToggle'), narrow=matchMedia('(max-width:960px)');
+function updateRail(){
+  const expanded=narrow.matches?drawer.open:!document.body.classList.contains('folded');
+  toggle.setAttribute('aria-expanded',String(expanded));
+  toggle.title=expanded?'Hide document library':'Show document library';
+  toggle.setAttribute('aria-label',toggle.title);
+}
+function dismissDrawer(){
+  if(drawer.open)drawer.close();
+  $('#rail').append(library);
+  updateRail();
+}
+toggle.onclick=()=>{
+  if(narrow.matches){
+    drawer.append(library);
+    drawer.showModal();
+  }else document.body.classList.toggle('folded');
+  updateRail();
+};
+drawer.oncancel=e=>{e.preventDefault();dismissDrawer()};
+drawer.onclick=e=>{if(e.target===drawer)dismissDrawer()};
+$('#closeDrawer').onclick=dismissDrawer;
+narrow.addEventListener('change',dismissDrawer);
+$('#addSaved').onclick=()=>{if(!locked){dismissDrawer();file.click()}};
+function filterLibrary(){
+  const term=$('#findPDF').value.toLowerCase().trim();
+  let visible=0;
+  for(const row of savedList.children){
+    row.hidden=!row.querySelector('strong').textContent.toLowerCase().includes(term);
+    if(!row.hidden)visible++;
+  }
+  $('#emptyList').hidden=visible>0;
+  $('#emptyList').textContent=savedList.children.length?'No matching documents.':'Upload a PDF to save it here.';
+}
+$('#findPDF').oninput=filterLibrary;
+const allPDFs=$('#selectAll'), applyGroup=$('#applyGroup');
+const choices=()=>Array.from(savedList.querySelectorAll('input[type=checkbox]'));
+function syncSelection(){
+  const boxes=choices(), count=boxes.filter(x=>x.checked).length;
+  allPDFs.disabled=!boxes.length;
+  allPDFs.checked=!!count&&count===boxes.length;
+  allPDFs.indeterminate=!!count&&!allPDFs.checked;
+  applyGroup.disabled=!count;
+  applyGroup.textContent='Use selected ('+count+')';
+}
+allPDFs.onchange=()=>{for(const box of choices())box.checked=allPDFs.checked;syncSelection()};
+applyGroup.onclick=async()=>{
+  const items=choices().filter(x=>x.checked).map(x=>x.item);
+  if(locked||!items.length||!allowChange())return;
+  dismissDrawer();busy(true);notice.textContent='Opening selected PDFs…';
+  try{
+    const files=new Map();
+    for(const item of items){
+      const r=await fetch('/documents/'+encodeURIComponent(item.document_id)+'/file',{cache:'no-store'});
+      if(!r.ok)throw Error('Could not open '+item.name+'. Refresh the library.');
+      files.set(item.document_id,await r.blob());
+    }
+    await activateItems(items,files);
+    notice.textContent='';await refreshLibrary();
+  }catch(e){notice.textContent=e.message}finally{busy(false)}
+};
+async function refreshLibrary(){
+  const state=await request('/documents',{cache:'no-store'});
+  library.hidden=toggle.hidden=!state.enabled;
+  document.body.classList.toggle('hasLibrary',state.enabled);
+  updateRail();
+  file.multiple=state.enabled;
+  if(!state.enabled)return;
+  $('#drop h2').textContent='Drop one or more PDFs here';
+  $('#addSaved').textContent='＋ Upload PDFs';
+  $('#limits').textContent='Text PDFs · Up to 10 MB and 100 pages per file';
+
+  $('#libraryCount').textContent=state.documents.length;
+  savedList.replaceChildren();
+
+  for(const item of state.documents){
+    const current=doc?.ids?.includes(item.document_id)||doc?.document_id===item.document_id;
+    const check=document.createElement('input');
+    check.type='checkbox';check.item=item;check.checked=current;
+    check.setAttribute('aria-label','Select '+item.name);
+    check.onchange=syncSelection;
+    const row=block('div','savedRow','');
+    const info=block('div','savedInfo','');
+    const date=new Date(item.uploaded_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+    info.append(block('strong','',item.name),block('small','',[
+      item.pages+(item.pages===1?' page':' pages'),item.chunks+(item.chunks===1?' passage':' passages')
+    ].join(' · ')),block('small','',date));
+    const open=block('button','openSaved','');
+    open.innerHTML='<svg width="20" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l6 6v14H5z M14 2v6h6 M9 12h7 M9 16h5"/></svg>';
+    open.append(info);
+    open.title=(current?'Active PDF · ':'Open ')+item.name;
+    open.disabled=current&&!doc.ids;
+    if(current){row.classList.add('active');open.setAttribute('aria-current','true')}
+    open.onclick=async()=>{
+      if(locked||!allowChange())return;
+      dismissDrawer();busy(true);notice.textContent='Opening saved PDF…';
+      try{
+        const response=await fetch('/documents/'+encodeURIComponent(item.document_id)+'/file',{cache:'no-store'});
+        if(!response.ok)throw Error('Could not open this PDF. Refresh the library and try again.');
+        await showSource(item,await response.blob());notice.textContent='';
+        await refreshLibrary();
+      }catch(e){notice.textContent=e.message}finally{busy(false)}
+    };
+    const del=block('button','deleteSaved','');
+    del.title='Delete '+item.name;
+    del.setAttribute('aria-label',del.title);
+    del.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
+    del.onclick=async()=>{
+      if(locked||!confirm('Permanently delete “'+item.name+'” and all comparisons involving this PDF, ratings and saved vectors from this library?'+(current?' This also clears the active session.':'')))return;
+      busy(true);
+      try{
+        await erase(item.document_id);
+        if(current)await showSource(null,null);
+        notice.textContent='';await refreshLibrary();
+      }catch(e){dismissDrawer();notice.textContent=e.message}finally{busy(false)}
+    };
+    row.append(check,open,del);savedList.append(row);
+  }
+  syncSelection();filterLibrary();
+}
+refreshLibrary().catch(e=>{notice.textContent=e.message});
 </script></body></html>
