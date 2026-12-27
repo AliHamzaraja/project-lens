@@ -1,11 +1,59 @@
-# Project Lens 2.1 | Comparing local models
+# Project Lens 2.3 development | Comparing local models
 
-Use **Compare models** to ask Qwen 2.5 7B and Llama 3.2 3B the same questions. The server retrieves passages once per question and shares them in the same order. It bypasses the calculator and exact-heading shortcuts used in Ask. Each question stands alone.
+Use **Compare models** to ask Qwen 2.5 7B and Llama 3.2 3B the same questions. The server retrieves passages once per question and shares them in the same order. Both models generate independently. Python checks supported calculations and displays its reference separately. Each question stands alone.
 
 1. Start Ollama with both models installed. If using hybrid search, also install embeddinggemma.
-2. Choose Project notes, or upload the matching NVIDIA report and select its seven questions. For another PDF, type your own questions, one per line.
+2. Upload a text PDF or choose the optional demo. Enter your own questions, one per line.
 3. Click **Compare both**. Expand the shared passages and check each answer against its numbered evidence. Use Correct for a fully supported answer, Partial for a relevant but incomplete answer, and Incorrect for a wrong or unsupported claim. A refusal can be correct when the document lacks the answer.
 4. Export CSV before refreshing or switching documents. The CSV includes source text, so check it before sharing. Clear results between experiments. Record model versions from ollama list and the test document version alongside your CSV.
+
+## Millhaven regression test
+
+Use the same three-page fictional Millhaven audit in both runs. These questions are manual evaluation material and are never loaded by the app.
+
+```text
+When did West first record readings and when did its public feed begin?
+Why was the West installation delayed?
+Who was the interim audit lead and who became permanent audit lead?
+How many West readings remained after removing duplicates?
+How many more rejections at West than East?
+How many rejections at East and West combined?
+What was the percentage change in rejections from East to West?
+How many West retests remained unresolved?
+Was the West controller replacement approved?
+Did retesting change the April audit totals?
+What caused the West rejections?
+How much did each sensor cost?
+```
+
+The original manual review credited fully supported answers, useful excerpts that answered the whole question, and appropriate refusals. Partial answers earned no credit. The last two questions permit abstention because the cause and price were not established.
+
+| Development run | Qwen correct | Llama correct | Retries, Qwen / Llama |
+| --- | ---: | ---: | ---: |
+| Before table extraction | 9/12 | 3/12 | 1 / 9 |
+| Assisted table citations only | 10/12 | 7/12 | 3 / 5 |
+
+The second export contained the previous six-question table trial too. Only the final 24 model rows were scored here. Mean times were 1.257 s for Qwen and 1.178 s for Llama. Both models failed the citation check for the difference and percentage change. The supplied numbers were not logged. These are small, reused examples and multiple changes separate the runs.
+
+### Automatic arithmetic and table citations · December 26, 2026
+
+The export contains 24 responses from one 12-question run with hybrid retrieval and EmbeddingGemma. The ratings column was blank. We scored the displayed outcomes against the audit using the same rubric as above. The selector applied to questions 5–8 only. The other eight questions followed the normal path. The export contains no separate model-selected run.
+
+| Pipeline | Fully correct | Partial | Other misses | Retried | Mean model time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen 2.5 7B | 12/12 | 0 | 0 | 0 | 1.041 s |
+| Llama 3.2 3B | 8/12 | 1 | 3 | 4 | 1.054 s |
+
+Across the two pipelines, 20/24 outcomes were correct, up from 17/24 in the preceding run. This is a descriptive comparison across development runs. It does not isolate the impact of the selector.
+
+- Qwen answered the three calculations with 24, 120 and 50%. Llama returned 24 and 120. The validator rejected Llama's percentage twice. The export does not include the rejected values.
+- Both returned 9 unresolved West retests. The backend assigned seven citations across the eight eligible responses.
+- Llama supplied the March 11 recording date but omitted the March 18 public feed date. It failed to verify 720 cleaned readings and declined the controller question even though the replacement was still unapproved.
+- Both pipelines received credit for the unknown cause and missing price, including Llama's refusals. Correct outcomes therefore include more than generated answers.
+
+### Reproduction
+
+Run the list once per mode, keeping the same PDF, models and settings. Export both batches and keep the order. Check questions 5–7 against page 2. The counts are 48 and 72, so the difference is 24, the total is 120 and the increase relative to 48 is 50%. Question 8 should return 9 from page 3. Group the arithmetic rows by arithmetic_citation_mode and table cells by table_citation_mode. Other questions are controls. Score refusals on answerable questions as incorrect. Record retries and time separately.
 
 ## Reading the dashboard
 
@@ -43,4 +91,4 @@ The source badge and the method field inside the CSV sources_json identify how e
 
 The original question and source text go to the model. A semantic score uses a different scale from a blended score. Stopword-only queries skip retrieval. A conservative English heuristic rejects weak matches when a capitalized subject after a preposition is missing. This can miss names, spelling variants or paraphrases. The method does not validate the final answer.
 
-For a repeat run, upload the same PDF, open Compare models and paste the original questions into Custom set, one per line. Use the same models and settings. Export a new CSV and compare coverage, supported answers, retries and latency separately. Include unrelated questions and a second document before drawing broader conclusions.
+For a repeat run, upload the same PDF, open Compare models and paste the original questions into the question box, one per line. Use the same models and settings. Export a new CSV and compare coverage, supported answers, retries and latency separately. Include unrelated questions and a second document before drawing broader conclusions.
