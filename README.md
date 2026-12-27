@@ -6,7 +6,7 @@ Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a
 
 [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
-![Project Lens v2.2.0 home screen with PDF upload and an optional demo](docs/home-v22.png)
+![Project Lens v2.3.0 home screen with PDF upload and an optional demo](docs/home-v23.png)
 
 ## Quick start
 
@@ -60,6 +60,12 @@ docker run --rm -p 127.0.0.1:8003:8000 \
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
 
+## Check an answer against the PDF
+
+In the fictional Millhaven audit, **9 West retests remained unresolved**. Expand the first citation to see the “Still unresolved” row under “West” on page 3. Project Lens reads this value directly from the table.
+
+![Project Lens cites page 3 and shows the table with 9 unresolved retests at West](docs/answer-v23.png)
+
 ## Model comparison
 
 1. Upload a PDF or select **Try a demo**, then open **Compare models**.
@@ -68,6 +74,14 @@ Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls
 4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** before refreshing or changing sources. Exports include the source text.
 
 For supported PDF calculations and single-cell counts, **Automatic** checks the model’s number and links it to the supporting passage. **Model selects** also tests whether the model chooses the right passage. Separate scorecards keep those results apart. Other questions follow the usual citation checks.
+
+### When a model gets the math wrong
+
+Rejections rose from 48 at East to 72 at West. Python checks the percentage increase using East as the baseline. **(72 − 48) ÷ 48 × 100 = 50%**. Qwen returned 50%. Project Lens withheld Llama’s incorrect number and displayed the checked calculation.
+
+![Qwen and Llama results side by side with the Python percentage check and the rejected answer](docs/compare-v23.png)
+
+*The comparison view replays one question from the saved Millhaven evaluation CSV. Timings are from the original run.*
 
 ## Evaluation results
 
