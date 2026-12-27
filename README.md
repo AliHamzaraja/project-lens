@@ -1,6 +1,6 @@
 # Project Lens
 
-**Ask questions about a PDF and compare two local language models on the same evidence.**
+**Ask questions about one or more PDFs and compare two local language models on the same evidence.**
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
@@ -60,6 +60,52 @@ docker run --rm -p 127.0.0.1:8003:8000 \
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
 
+### Local document library (v2.4 development)
+
+With Docker Desktop and Ollama running on your Mac, stop any other Project Lens server using the same data folder. Run these commands from the project root.
+
+```bash
+mkdir -p data/library data/chroma
+docker build -t project-lens:v2.4-dev .
+docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
+  -v "$(pwd)/data:/app/data" \
+  -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
+  -e OLLAMA_URL=http://host.docker.internal:11434 \
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.4-dev
+```
+
+For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
+
+1. Upload one or more text PDFs. Each file has its own 10 MB and 100 page limit. A file previously used only for caching needs one upload to save its original.
+2. Choose **Close PDF** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
+3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. Ask chats remain temporary.
+4. Uploading identical bytes under another name opens the existing entry. Different contents with the same name create separate entries.
+5. **Delete** requires confirmation and removes the original and metadata from this library and matching Project Lens vectors in the configured Chroma directory. Copies already open in another tab can remain visible until refreshed.
+
+Group search ranks passages within each PDF and interleaves them, keeping up to six passages or one per matching PDF for larger groups. Each source links to its original file and page. A missing match is reported separately. For explicit comparisons, a citation check looks for references to each matching file. It cannot verify the meaning of every claim. Use small groups to fit your model’s context window. The group ranker expands related terms, such as “delays” and “delayed”, alongside the original query. For explicit cross-document questions the app withholds an answer if a selected PDF contributes no evidence. A model can retry once after a failed citation check. A valid citation ID alone does not prove a claim.
+
+**Numerical checks across a selection.** For a supported single-cell count, Project Lens checks the row and column. For paired arithmetic, it requires both operands together and a unique supporting document. It never adds unrelated figures across files. For supported start dates and delays, Python compares the planned start with actual dates separately in each document. Ask can return these results directly. Compare models asks each model for the values independently, then assigns citations only after an exact match. These checks cover limited English date and table layouts. Other questions use ordinary retrieval and generated answers.
+
+With the library enabled, send a list of saved IDs in `document_ids` to `/ask` or `/compare`. Omit `document_id` when sending the list. For history routes, join the sorted unique IDs with `~`. Removing any member deletes the comparison histories of groups containing it.
+
+The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals and metadata. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
+
+### Reuse PDF embeddings without saving originals
+
+Start Ollama with EmbeddingGemma installed. From the repository root, opt into local storage with the following command.
+
+```bash
+CHROMA_DIR=./data/chroma EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --port 8003
+```
+
+Upload a text PDF and look for **Embeddings saved locally**. Stop the server without removing the PDF. Restart with the same command, refresh the page and select the same file. **Saved embeddings reused** means Project Lens skipped PDF embedding. It still parses the PDF, rebuilds keyword search and embeds new questions. The demo notes are indexed separately at startup.
+
+ChromaDB stores vectors, page and chunk positions, and content fingerprints on disk. Treat this directory as private. The cache does not save the original PDF or passage text. The app checks file contents, passage fingerprints and the embedding model name before reuse. Keep the model version fixed or choose a fresh directory when replacing a model under the same name. The existing hybrid ranker still scores the vectors in memory.
+
+**Remove PDF** and **Replace PDF** discard the old file’s cached vectors for the active model when the last active copy is removed. Closing a tab, evicting a session or stopping the server leaves cached vectors on disk. To clear the entire cache, stop the app and remove only its dedicated cache directory. Omit `CHROMA_DIR` for temporary indexing. Without `EMBED_MODEL`, keyword search continues without writing vectors.
+
+For Docker, rebuild the image and add `-v lens-vectors:/app/data -e CHROMA_DIR=/app/data/chroma` before the image name in the run command. Use a single worker with each local database.
+
 ## Check an answer against the PDF
 
 In the fictional Millhaven audit, **9 West retests remained unresolved**. Expand the first citation to see the “Still unresolved” row under “West” on page 3. Project Lens reads this value directly from the table.
@@ -69,9 +115,9 @@ In the fictional Millhaven audit, **9 West retests remained unresolved**. Expand
 ## Model comparison
 
 1. Upload a PDF or select **Try a demo**, then open **Compare models**.
-2. Enter one question or paste up to 20 questions, one per line. The field starts empty for each new source. File names are used for display only.
+2. Enter one question or paste up to 20 questions, one per line. The field starts empty for each new source. In group searches, file names label the evidence sent to the model.
 3. Click **Compare both**. Each pair shares one retrieval result. A citation such as `[2]` refers to the second passage. The card shows the PDF page separately.
-4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** before refreshing or changing sources. Exports include the source text.
+4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** for a portable copy. Demo and temporary PDF results disappear on refresh or source change. Exports include the source text.
 
 For supported PDF calculations and single-cell counts, **Automatic** checks the model’s number and links it to the supporting passage. **Model selects** also tests whether the model chooses the right passage. Separate scorecards keep those results apart. Other questions follow the usual citation checks.
 
@@ -111,7 +157,7 @@ The sample reports are outside the repository. These observations describe answe
 
 ## Architecture
 
-**Stack** · Python 3.12, FastAPI, pypdf, scikit-learn, NumPy, Ollama, HTML, CSS, JavaScript and Docker.
+**Stack** · Python 3.12, FastAPI, pypdf, scikit-learn, NumPy, ChromaDB, Ollama, HTML, CSS, JavaScript and Docker.
 
 ```mermaid
 flowchart TD
@@ -156,7 +202,12 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
 | `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
 | `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
-| `DELETE /documents/{key}` | Remove the temporary index using the document ID. |
+| `GET /documents` | Return library availability and saved document metadata. |
+| `GET /documents/{key}/file` | Retrieve the original PDF when the library is enabled. |
+| `GET /documents/{key}/comparisons` | List saved comparisons in insertion order. |
+| `PATCH /documents/{key}/comparisons/{entry}` | Save a model rating. |
+| `DELETE /documents/{key}/comparisons` | Clear only the current selection’s history. |
+| `DELETE /documents/{key}` | Delete the saved PDF and matching vectors, or remove the temporary index in session mode. |
 
 For `POST /compare`, set `table_citation` to `auto` for assisted citations on supported table and arithmetic questions. The API defaults to `model` for backward compatibility. The web interface defaults to Automatic.
 
@@ -179,6 +230,6 @@ env -u EMBED_MODEL python -m unittest -v
 The tests cover [PDF arithmetic](test_pdf_math.py), [table extraction and citations](test_pdf_tables.py), [source independence](test_document_independence.py), [answer quality](test_answer_quality.py), [financial evidence checks](test_evidence.py), [portfolio answers](test_app.py), [PDF handling](test_pdf.py), [PDF retrieval](test_retrieval.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
 
 - Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
-- Use one server worker. The process keeps up to four document indexes in memory. Remove a PDF to delete its index. Restarting clears all indexes. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
-- Questions are independent even when previous messages remain visible. Refreshing or changing sources clears the conversation and comparison results.
+- Use one server worker. The process keeps up to four document indexes in memory. The document library can reopen indexes evicted from memory. Restarting clears active document sessions. An optional ChromaDB cache preserves PDF embeddings. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
+- Questions are independent even when previous messages remain visible. Refreshing or changing sources clears Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes the current selection’s history. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
 - Keep the service on localhost. It has no authentication or rate limiting. When enabled, embeddings and generation send text to the configured Ollama host.

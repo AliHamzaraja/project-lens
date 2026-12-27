@@ -1,4 +1,4 @@
-# Project Lens 2.3 development | Comparing local models
+# Project Lens 2.4 development | Comparing local models
 
 Use **Compare models** to ask Qwen 2.5 7B and Llama 3.2 3B the same questions. The server retrieves passages once per question and shares them in the same order. Both models generate independently. Python checks supported calculations and displays its reference separately. Each question stands alone.
 
@@ -6,6 +6,40 @@ Use **Compare models** to ask Qwen 2.5 7B and Llama 3.2 3B the same questions. T
 2. Upload a text PDF or choose the optional demo. Enter your own questions, one per line.
 3. Click **Compare both**. Expand the shared passages and check each answer against its numbered evidence. Use Correct for a fully supported answer, Partial for a relevant but incomplete answer, and Incorrect for a wrong or unsupported claim. A refusal can be correct when the document lacks the answer.
 4. Export CSV before refreshing or switching documents. The CSV includes source text, so check it before sharing. Clear results between experiments. Record model versions from ollama list and the test document version alongside your CSV.
+
+## Two-document evaluation · December 27, 2026
+
+The test uses the fictional Birch Loop pilot and Millhaven audit. The Phase 3 export included an earlier run of the management question. The final 12 questions produced 22 model responses and one no-match record. The unsupported budget question correctly stopped before generation. The following manual scores cover the 11 answerable questions.
+
+| Phase 3 model | Correct | Partial | Wrong | Abstained |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen 2.5 7B | 5 | 1 | 2 | 3 |
+| Llama 3.2 3B | 1 | 0 | 0 | 10 |
+
+Llama had five missing citations, two unsupported number or quote failures and three model abstentions. Qwen confused the public feed with first recording, used the accepted count instead of the cleaned count and applied one project's conclusion to both files.
+
+### Evidence coverage
+
+Score a question as covered only if every required file and page appears in its returned sources. B means Birch Loop, M means Millhaven. Page numbers count from one.
+
+| Question | Required pages | Phase 3 hybrid | Phase 4 keyword replay |
+| --- | --- | --- | --- |
+| Causes of delays | B1, M1 | Miss | Covered |
+| Interim and permanent leads | B1, M1 | Covered | Covered |
+| Actual starts | B1, M1 | Covered | Covered |
+| Delays in days | B1, M1 | Covered | Covered |
+| Pending decisions | B2, M3 | Miss | Covered |
+| Monthly boardings | B2 | Covered | Covered |
+| Readings after cleanup | M2 | Covered | Covered |
+| Unresolved retests | M3 | Covered | Covered |
+| Unestablished conclusions | B2, M3 | Miss | Covered |
+| Later departure and boardings | B2 | Covered | Covered |
+| Replacement approval | M3 | Covered | Covered |
+| Combined budget | None | No matches | No matches |
+
+The Phase 3 export covered 8 of 11. A local Phase 4 keyword replay covered 11 of 11. Different retrieval settings prevent attributing that difference to the patch alone. These examples informed development and are not a held-out benchmark. Python returned April 10 and March 4/11 for actual starts, 7/0/7 elapsed days and 720 cleaned readings. No fresh live model accuracy is claimed.
+
+To repeat, keep the original export. Select the same PDFs, use the same embedding and chat models and submit the 12 questions again. Export history and score only the newest batch. Inspect file, page and supporting text for each claim. Count retry success separately from first-attempt success. Repeat on unfamiliar documents before generalizing.
 
 ## Millhaven regression test
 

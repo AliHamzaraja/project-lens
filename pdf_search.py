@@ -4,6 +4,7 @@ from secrets import token_urlsafe
 from threading import Lock
 import re
 import pdf_tables
+import vector_store
 import numpy as np
 from fastapi import HTTPException
 from pypdf import PdfReader
@@ -107,7 +108,7 @@ def evidence_span(question, text):
 
 
 class Document:
-    def __init__(self, raw, name, embed=None):
+    def __init__(self, raw, name, embed=None, *, cache_dir=None, model=None):
         self.page_lines = {}
         tables = {}
         self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables)
@@ -122,8 +123,17 @@ class Document:
             raise HTTPException(422, "No searchable words in this document.") from error
         self.embed = embed
         self.dense = None
+        self.cache_ref = None
+        self.vector_cache = "off"
         if embed:
-            self.dense = np.vstack([embed(texts[i:i+16]) for i in range(0, len(texts), 16)])
+            def encode():
+                return np.vstack([embed(texts[i:i+16]) for i in range(0, len(texts), 16)])
+
+            if cache_dir and model:
+                self.dense, self.vector_cache, self.cache_ref = vector_store.load_or_embed(
+                    cache_dir, model, raw, self.chunks, encode)
+            else:
+                self.dense = encode()
 
     def section(self, question, hit):
         """Return a bounded excerpt only for an exact standalone heading in this hit."""
@@ -154,7 +164,7 @@ class Document:
             return None
         return excerpt
 
-    def search(self, question):
+    def search(self, question, query_embedding=None, variants=""):
         vectorizer = self.vectorizer
         terms = {t for t in vectorizer.build_analyzer()(question) if " " not in t}
         if not terms:
@@ -188,6 +198,14 @@ class Document:
                 lexical = related
                 method = "expanded"
 
+        if variants:
+            # Keep original lexical and semantic evidence. Word variants can
+            # recover a missed passage and rerank generic matches.
+            related = similarity(variants)
+            if related.max() >= MIN_LEXICAL:
+                lexical = np.maximum(lexical, related) + .35 * related
+                method = "expanded"
+
         # Search the full index for requested table rows before the top-three cut.
         spans = {i: span for i, (_, body) in enumerate(self.chunks)
                  if (span := evidence_span(question, body))}
@@ -201,7 +219,7 @@ class Document:
         # Embed the user's actual question even when no indexed term matched.
         dense = None
         if self.dense is not None:
-            dense = cosine_similarity(self.embed([question]), self.dense)[0]
+            dense = cosine_similarity(self.embed([question]) if query_embedding is None else query_embedding, self.dense)[0]
 
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense
@@ -228,10 +246,10 @@ class Document:
         return hits
 
 
-def save(doc):
-    key = token_urlsafe(24)
+def save(doc, key=None):
+    key = key or token_urlsafe(24)
     with _lock:
-        if len(_cache) >= 4:
+        if key not in _cache and len(_cache) >= 4:
             del _cache[next(iter(_cache))]
         _cache[key] = doc
     return key
@@ -246,5 +264,14 @@ def get(key):
 
 
 def remove(key):
+    with _lock:
+        doc = _cache.get(key)
+        if doc and doc.cache_ref and not any(
+                other != key and item.cache_ref == doc.cache_ref for other, item in _cache.items()):
+            vector_store.remove(doc.cache_ref)
+        _cache.pop(key, None)
+
+
+def forget(key):
     with _lock:
         _cache.pop(key, None)
