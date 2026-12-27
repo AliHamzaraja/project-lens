@@ -1,0 +1,26 @@
+{
+  "title": "Deepfake detection \u00b7 Test confusion matrices",
+  "url": "https://github.com/AliHamzaraja/deepfake-detection/blob/main/results/test.json",
+  "matrices": {
+    "ConvNeXt-Tiny": [
+      [
+        5412,
+        80
+      ],
+      [
+        690,
+        4723
+      ]
+    ],
+    "EfficientNetV2-S": [
+      [
+        5395,
+        97
+      ],
+      [
+        1365,
+        4048
+      ]
+    ]
+  }
+}

@@ -3,6 +3,7 @@ from io import BytesIO
 from secrets import token_urlsafe
 from threading import Lock
 import re
+import pdf_tables
 import numpy as np
 from fastapi import HTTPException
 from pypdf import PdfReader
@@ -23,7 +24,7 @@ def split_page(text):
             break
 
 
-def extract(raw, page_lines=None):
+def extract(raw, page_lines=None, tables=None):
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Choose a PDF under 10 MB.")
     if not raw.startswith(b"%PDF-"):
@@ -36,7 +37,9 @@ def extract(raw, page_lines=None):
             raise HTTPException(413, "Choose a PDF of at most 100 pages.")
         chunks, skipped = [], []
         for number, page in enumerate(reader.pages, 1):
-            text = page.extract_text() or ""
+            text, grids = pdf_tables.read_page(page)
+            if tables is not None and grids:
+                tables[number] = grids
             if page_lines is not None:
                 page_lines[number] = [line.strip() for line in text.splitlines() if line.strip()]
             if not text.strip():
@@ -88,7 +91,7 @@ def evidence_span(question, text):
                    r" gross\.(?: [^.]{0,75}?" + amount + r" net[^.]{0,90}\.)?")
         kind = "Issuer proceeds"
     elif re.fullmatch(r"when can (?:existing )?(?:shareholders|holders|investors) sell (?:more |their )?shares", q):
-        pattern = r"Earliest release date.{1,350}?Scheduled(?: [A-Za-z]+ \d{1,2}, \d{4} [\d,.]+ (?:million|billion) Scheduled)*(?:.{0,240}?Actual sales may be smaller\.)?"
+        pattern = r"Earliest release date.{1,350}?Scheduled(?: [A-Za-z]+ \d{1,2}, \d{4} [\d,.]+ (?:million|billion) Scheduled)*(?: [^.]{1,120}?(?:conditions|conditional|subject to) [^.]{1,80}\.)?"
         kind = "Earliest release dates"
     else:
         # Match a segment named in the query, without assuming the company or value.
@@ -106,7 +109,9 @@ def evidence_span(question, text):
 class Document:
     def __init__(self, raw, name, embed=None):
         self.page_lines = {}
-        self.pages, self.skipped, self.chunks = extract(raw, self.page_lines)
+        tables = {}
+        self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables)
+        self.tables = pdf_tables.locate(tables, self.chunks)
         self.name = name
         texts = [text for _, text in self.chunks]
         self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2),
@@ -168,12 +173,17 @@ class Document:
         method = "hybrid" if self.dense is not None else "keyword"
         # Allow a report-wide risk question to name the document subject.
         subject = re.fullmatch(r"(?:what are (?:the )?)?(?:major |biggest |main )?(?:risks|challenges) facing (\w+)[?]?", question.strip(), re.I)
-        if subject and subject[1].lower() in known and subject[1].lower() in self.name.lower():
+        if subject and subject[1].lower() not in known:
+            return []
+        if subject and subject[1].lower() in known:
             expanded = expand_risk_terms({"risks"})
         else:
             expanded = expand_risk_terms(terms)
         if expanded and not known.intersection({"bad", "worry", "drawbacks", "downsides"}):
             related = similarity(expanded)
+            if subject:
+                # Retain the named subject as a ranking signal, regardless of the file name.
+                related = .75 * related + .25 * similarity(subject[1])
             if related.max() >= MIN_LEXICAL:
                 lexical = related
                 method = "expanded"
@@ -184,6 +194,9 @@ class Document:
 
         if len({span["quote"] for span in spans.values()}) > 1:
             spans.clear()  # Do not choose arbitrarily across periods.
+
+        if not spans:
+            spans = pdf_tables.cell_focus(question, self.tables)
 
         # Embed the user's actual question even when no indexed term matched.
         dense = None
@@ -208,6 +221,8 @@ class Document:
             page, body = self.chunks[i]
             hits.append(dict(title=f"{self.name} · Page {page}", text=body,
                              page=page, score=round(float(scores[i]), 3), method=method))
+            if i in self.tables:
+                hits[-1]["tables"] = self.tables[i]
             if i in spans:
                 hits[-1]["focus"] = spans[i]
         return hits

@@ -4,7 +4,7 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[Release v2.2.0](https://github.com/AliHamzaraja/project-lens/releases/tag/v2.2.0) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens v2.2.0 home screen with PDF upload and an optional demo](docs/home-v22.png)
 
@@ -51,11 +51,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.2 .
+docker build -t project-lens:v2.3 .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.2
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.3
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -63,11 +63,21 @@ Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls
 ## Model comparison
 
 1. Upload a PDF or select **Try a demo**, then open **Compare models**.
-2. Enter a single question or select **Custom set** and paste up to 20 questions, one per line. The demo also offers a six-question preset.
+2. Enter one question or paste up to 20 questions, one per line. The field starts empty for each new source. File names are used for display only.
 3. Click **Compare both**. Each pair shares one retrieval result. A citation such as `[2]` refers to the second passage. The card shows the PDF page separately.
-4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Use **Export CSV** before refreshing or changing sources. Exports include the source text.
+4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** before refreshing or changing sources. Exports include the source text.
+
+For supported PDF calculations and single-cell counts, **Automatic** checks the model’s number and links it to the supporting passage. **Model selects** also tests whether the model chooses the right passage. Separate scorecards keep those results apart. Other questions follow the usual citation checks.
 
 ## Evaluation results
+
+### Millhaven audit · v2.3
+
+On a fictional three-page audit, the Qwen pipeline produced 12 correct outcomes from 12 questions and the Llama pipeline produced 8. The review credited appropriate refusals. Four questions used automatic citation checks, including three calculations. Llama gave a wrong percentage that the validator withheld.
+
+These results describe a small development set reused during tuning. See the [question list and scoring](EVALUATION.md), [arithmetic checks](ARITHMETIC.md) and [table trials](TABLE_EVALUATION.md) for limitations and earlier runs.
+
+### Earlier report comparison
 
 A manual run used 15 questions about an NVIDIA report and 15 about an Anthropic IPO report. Three questions had no matching passage, so both models skipped them. Each model received the other 27 questions.
 
@@ -107,8 +117,8 @@ flowchart TD
 
 - **Page citations** · [PDF search](pdf_search.py) extracts text in 180-word windows with 30 words of overlap. Windows stay on one page so each passage can link back to its source.
 - **Hybrid retrieval** · TF-IDF measures keyword overlap. With EmbeddingGemma enabled, ordinary hybrid ranking uses 55% lexical and 45% embedding similarity. PDF search can expand general risk questions, prioritize matching financial rows and use a semantic fallback when keyword evidence is weak.
-- **Direct answers** · With generation enabled, [Ask](app.py) can return a matching table row or section excerpt directly. Python also calculates supported classification comparisons. The interface labels these responses separately.
-- **Model checks** · Compare bypasses direct answers and supplies the same evidence to both models. The app checks citation numbers and, for supported financial patterns, checks for matching values or dates. A retry can select a quote from the PDF. These checks cannot establish whether every claim follows from the cited text.
+- **Direct answers** · With generation enabled, [Ask](app.py) can return a matching table row or section excerpt directly. In the demo, Python calculates supported comparisons from [sample confusion matrices](demo_metrics.json). The interface labels these responses separately.
+- **Model checks** · Compare bypasses direct answers and supplies the same evidence to both models. The app checks citation numbers and, for supported financial patterns, checks for matching values or dates. A retry can select a quote from the PDF. For generated PDF responses, literal numbers and longer direct quotes are checked against the cited passages. This can reject valid conversions and still miss incorrect context. These checks cannot establish whether every claim follows from the cited text.
 
 ### Why calculate classification errors in Python?
 
@@ -134,6 +144,8 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
 | `DELETE /documents/{key}` | Remove the temporary index using the document ID. |
 
+For `POST /compare`, set `table_citation` to `auto` for assisted citations on supported table and arithmetic questions. The API defaults to `model` for backward compatibility. The web interface defaults to Automatic.
+
 Include `document_id` in either question endpoint to search only that PDF. Omit it to search project notes.
 
 ```bash
@@ -150,7 +162,7 @@ Run the offline suite in the Python environment.
 env -u EMBED_MODEL python -m unittest -v
 ```
 
-The 45 tests cover [financial evidence checks](test_evidence.py), [portfolio answers](test_app.py), [PDF handling](test_pdf.py), [PDF retrieval](test_retrieval.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
+The tests cover [PDF arithmetic](test_pdf_math.py), [table extraction and citations](test_pdf_tables.py), [source independence](test_document_independence.py), [answer quality](test_answer_quality.py), [financial evidence checks](test_evidence.py), [portfolio answers](test_app.py), [PDF handling](test_pdf.py), [PDF retrieval](test_retrieval.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
 
 - Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
 - Use one server worker. The process keeps up to four document indexes in memory. Remove a PDF to delete its index. Restarting clears all indexes. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.

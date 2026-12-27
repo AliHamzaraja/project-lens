@@ -75,7 +75,7 @@ select:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 select:open{border-color:var(--green);box-shadow:0 0 0 3px #d9eee5}
 select:disabled{opacity:.6;cursor:default;box-shadow:none}
 @media(pointer:coarse){select{min-height:44px;font-size:16px}}
-@media(max-width:440px){#model,#preset,.review select{width:100%}}
+@media(max-width:440px){#model,.review select{width:100%}}
 @media(forced-colors:active){select{appearance:auto;background-image:none;padding-right:12px}}
 @media(prefers-reduced-motion:reduce){select{transition:none}}
 .options label{display:flex;gap:6px;align-items:center;font-size:13px}
@@ -129,6 +129,8 @@ footer p{margin-bottom:10px}
 .panel,article{padding:15px}form{padding:9px 12px}.options{gap:5px}.options label{font-size:12px}
 #suggestions button{padding:11px 14px}.bar small{font-size:12px}
 #bench .head .row{flex-wrap:wrap;gap:6px}#bench select{max-width:100%}
+#citationChoice{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:100%}
+#citationHelp:not([hidden]){display:block;margin-top:10px}
 }
 @media(max-height:480px){.composer{position:static}}
 @media(prefers-reduced-motion:reduce){.pending:after{animation:none}}
@@ -153,18 +155,18 @@ footer p{margin-bottom:10px}
 <p class="muted" id="limits">Text-based PDF · Up to 10 MB and 100 pages</p>
 <button class="primary" id="upload" aria-describedby="limits">Upload PDF ↑</button>
 </div>
-<div class="demoRow"><div><strong>Just exploring?</strong><small>Try 12 sample passages from four machine learning projects.</small></div><button id="demo">Try a demo →</button></div>
+<div class="demoRow"><div><strong>Just exploring?</strong><small>Explore the sample project notes.</small></div><button id="demo">Try a demo →</button></div>
 </div>
 <div id="activeSource" class="panel row source" hidden>
 <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h7"/></svg></div>
-<div class="info"><strong id="source">Project notes</strong><small id="meta">12 passages · 4 projects</small></div>
+<div class="info"><strong id="source">Project notes</strong><small id="meta">Sample passages</small></div>
 <small>Text PDFs · 10 MB · 100 pages max</small>
 <input hidden type="file" id="file" accept=".pdf,application/pdf">
 <button id="clear" hidden class="link">Remove PDF</button><button id="pick">Upload PDF ↑</button>
 </div>
 <div id="notice" role="alert"></div>
 <div id="chat" hidden>
-<div class="head"><h2 id="chatTitle">Try a question</h2><button class="link" id="reset" hidden>Clear chat</button></div>
+<div class="head"><h2 id="chatTitle">Explore a topic</h2><button class="link" id="reset" hidden>Clear chat</button></div>
 <div id="suggestions"></div>
 <section role="log" aria-live="polite" aria-label="Conversation"></section>
 <div class="composer"><form>
@@ -174,8 +176,14 @@ footer p{margin-bottom:10px}
 </form></div></div>
 <div id="bench" hidden>
 <div class="panel">
-<div class="head"><h2>Question set</h2><select aria-label="Question set" id="preset"><option value="single">Single question</option><option value="portfolio">Project notes · 6 questions</option><option value="report">NVIDIA report · 7 questions</option><option value="custom">Custom set</option></select></div>
-<textarea id="questions" rows="2" aria-label="Questions, one per line" placeholder="Type one question per line…" maxlength="11000"></textarea>
+<div class="head"><h2>Questions</h2>
+<label id="citationChoice">Table and arithmetic citations
+<select id="tableCitation" aria-describedby="citationHelp">
+<option value="auto">Automatic</option>
+<option value="model">Model selects</option>
+</select></label></div>
+<small id="citationHelp">For supported calculations and single table counts, Automatic adds the citation after checking the answer. Model selects tests the answer and citation together.</small>
+<textarea id="questions" rows="2" aria-label="Questions, one per line" placeholder="Enter your questions, one per line…" maxlength="11000"></textarea>
 <div class="head"><small id="count"></small><div class="row"><button hidden id="stop">Stop after this pair</button><button class="primary" id="run">Compare both →</button></div></div>
 <div id="progress" role="status"></div>
 </div>
@@ -183,6 +191,7 @@ footer p{margin-bottom:10px}
 <div id="report"></div>
 <details><summary>How to read these results</summary>
 <p>Model time includes loading, queueing at Ollama and retries. Both requests start together, but Ollama may run them in sequence. Averages exclude unavailable models and questions with no matches.</p>
+<p>Reviewed accuracy counts Correct ratings divided by all ratings, including Partial and Incorrect. Unrated rows and searches with no matches are excluded.</p>
 <p>Generated answers have valid passage numbers. Excerpts copy source text. Neither check proves that a claim is correct. Review the evidence and rate each response yourself.</p>
 <p>Relevance is a similarity score, not a probability. Comparison skips direct heading and calculator shortcuts. Results stay in this tab until you clear them, refresh or change sources.</p></details>
 <div id="runs"></div>
@@ -237,17 +246,29 @@ function showSource(next,localFile,demo=false){
   clearPDF.hidden=!doc&&!demoMode;
   clearPDF.textContent=demoMode?'Exit demo':'Remove PDF';
   $('#source').textContent=doc?doc.name:'Demo · Project notes';
-  $('#meta').textContent=doc?doc.pages+' pages · '+doc.chunks+' passages'+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):''):'12 passages · 4 projects';
+  $('#meta').textContent=doc?doc.pages+' pages · '+doc.chunks+' passages'+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):''):'Sample passages';
   pick.textContent=doc?'Replace PDF':'Upload PDF ↑';
-  input.placeholder=doc?'Ask a question about this document…':'Which model made fewer false alarms?';
+  input.placeholder=doc?'Ask a question about this document…':'Ask about the demo notes…';
   switchView(comparing);
 }
 pick.onclick=$('#upload').onclick=()=>file.click();
-$('#demo').onclick=()=>{
+$('#demo').onclick=async()=>{
   if(locked||doc||demoMode)return;
-  notice.textContent='';
-  showSource(null,null,true);
-  (comparing?questions:input).focus();
+  busy(true);notice.textContent='';
+  try{
+    const data=await request('/demo/topics');
+    showSource(null,null,true);
+    $('#meta').textContent=data.count+' passages';
+    const cards=$('#suggestions');cards.replaceChildren();
+    for(const topic of data.topics){
+      const button=block('button','',topic);
+      button.append(block('b','','↗'));
+      button.onclick=()=>{input.value=topic;$('form').requestSubmit()};
+      cards.append(button);
+    }
+    (comparing?questions:input).focus();
+  }catch(e){notice.textContent=e.message}
+  finally{busy(false)}
 };
 const drop=$('#drop');
 drop.ondragover=e=>{e.preventDefault();if(!locked)drop.classList.add('over')};
@@ -283,11 +304,6 @@ clearPDF.onclick=async()=>{
   catch(e){notice.textContent=e.message}
   finally{busy(false);if(!doc&&!demoMode)$('#upload').focus()}
 };
-for(const [label,q] of [['Llama','Why did JSON parsing failures decrease?'],['Deepfake detection','Which model made fewer false alarms?'],['Trajectory prediction','Did neighbors improve trajectory prediction?'],['Market basket','How did PySpark runtime scale?']]){
- const b=document.createElement('button');
- const desc=block('span','','');desc.append(block('small','',label),q);
- b.append(desc,block('b','','↗'));b.onclick=()=>{input.value=q;$('form').requestSubmit()};$('#suggestions').append(b)
-}
 function block(tag, className, text){
   const el=document.createElement(tag);
   el.className=className;
@@ -309,7 +325,25 @@ function showPassages(turn, data){
     const title=block('div','head','');title.append(a);
     const label={keyword:'Keyword',hybrid:'Hybrid',expanded:'Related terms',semantic:'Semantic fallback'}[s.method]||'Relevance';
     if(Number.isFinite(s.score))title.append(block('small','badge',label+' · '+s.score.toFixed(3)));
-    card.append(title,block('p','',s.text));
+    card.append(title);
+    for(const grid of s.tables||[]){
+      const wrap=block('div','','');wrap.style.overflowX='auto';
+      const table=document.createElement('table');
+      table.style.cssText='width:100%;border-collapse:collapse;margin:12px 0';
+      table.append(block('caption','muted','Table reconstructed from PDF layout'));
+      [grid.header,...grid.rows].forEach((cells,i)=>{
+        const tr=document.createElement('tr');
+        cells.forEach((value,j)=>{
+          const cell=block(i&&j?'td':'th','',value);
+          if(!i||!j)cell.scope=i?'row':'col';
+          cell.style.cssText='padding:8px;text-align:left;border-bottom:1px solid #cedbd7';
+          tr.append(cell);
+        });
+        table.append(tr);
+      });
+      wrap.append(table);card.append(wrap);
+    }
+    card.append(block('p','',s.text));
     group.append(card);
   });
   turn.append(group);
@@ -346,7 +380,7 @@ $('form').onsubmit=async e=>{
     reply.textContent=data.answer;
     showPassages(turn,data);
     const again=block('button','link','Compare this question →');
-    again.onclick=()=>{switchView(true);if(!locked){setPreset('single');questions.value=question;updateCount();questions.focus()}};
+    again.onclick=()=>{switchView(true);if(!locked){clearQuestions();questions.value=question;updateCount();questions.focus()}};
     turn.append(again);
   }catch(err){
     reply.textContent='Could not complete the search. '+err.message;
@@ -362,15 +396,7 @@ for(let i=0;i<38;i++){
  path.setAttribute('fill','none');path.setAttribute('stroke',i%5===0?'#d7fbb0':'#7bd8b6');
  path.setAttribute('opacity',.2+i*.011);$('#waves').append(path);
 }
-const sets={
- portfolio:['Why did JSON parsing failures decrease?','Which model made fewer false alarms?',
- 'What was the deepfake test accuracy?','Did neighbors improve trajectory prediction?',
- 'How did PySpark runtime scale?','Who won the 2022 FIFA World Cup?'],
- report:['Who is the CEO of NVIDIA?','Who was the interim CEO?','Why was Jensen Huang reinstated?',
- 'What changed in December?','What are the major risks facing NVIDIA?','Who is Ali Hamza?',
- 'Who won the 2022 FIFA World Cup?']
-};
-const questions=$('#questions'), preset=$('#preset'), progress=$('#progress');
+const questions=$('#questions'), progress=$('#progress');
 const runs=[];
 let comparing=false,locked=false,stopping=false;
 function switchView(value){
@@ -378,20 +404,21 @@ function switchView(value){
  const ready=!!doc||demoMode;
  $('#welcome').hidden=ready;
  $('#activeSource').hidden=$('#sessionHint').hidden=!ready;
+ $('#citationChoice').hidden=$('#citationHelp').hidden=!doc;
  $('#bench').hidden=!ready||!value;$('#chat').hidden=!ready||value;
  if(!ready)$('#upload').textContent=value?'Upload PDF to compare ↑':'Upload PDF ↑';
  $('#askTab').setAttribute('aria-pressed',String(!value));
  $('#compareTab').setAttribute('aria-pressed',String(value));
  $('h1').textContent=value?'Compare local models.':demoMode?'Explore the demo.':'Chat with your documents.';
  $('#intro').textContent=value?'Qwen 2.5 7B and Llama 3.2 3B answer from the same passages.':
-   demoMode?'Ask about four machine learning projects using the sample notes.':doc?'Answers use only the selected document.':'Ask questions and check each answer against the original pages.';
+   demoMode?'Ask about the projects using the sample notes.':doc?'Answers use only the selected document.':'Ask questions and check each answer against the original pages.';
  window.scrollTo(0,0);
 }
 $('#askTab').onclick=()=>switchView(false);
 $('#compareTab').onclick=()=>switchView(true);
 function resetChat(){
  out.replaceChildren();input.value='';$('#suggestions').hidden=!!doc;
- $('#chatTitle').textContent=doc?'Ask a question':'Try a question';$('#reset').hidden=true;
+ $('#chatTitle').textContent=doc?'Ask a question':'Explore a topic';$('#reset').hidden=true;
 }
 $('#reset').onclick=resetChat;
 function allowChange(){
@@ -402,29 +429,41 @@ function clearResults(){
 }
 $('#discard').onclick=()=>{if(confirm('Clear all comparison results for this session?'))clearResults()};
 function resetSession(){
- $('#preset option[value=portfolio]').hidden=!demoMode;
- $('#preset option[value=report]').hidden=!doc||!/nvidia/i.test(doc.name);
- resetChat();clearResults();setPreset(doc&&/nvidia/i.test(doc.name)?'report':'single');
+ resetChat();clearResults();clearQuestions();
 }
-function setPreset(value){
- preset.value=value;questions.value=(sets[value]||[]).join('\n');
- questions.rows=sets[value]?.length||2;updateCount();
+function clearQuestions(){
+ questions.value='';questions.rows=2;updateCount();
 }
 function lines(){return questions.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
 function updateCount(){
  const n=lines().length;
  $('#count').textContent=(n?n+' question'+(n===1?'':'s')+' · ':'')+'One per line · Up to 20 questions';
 }
-preset.onchange=()=>setPreset(preset.value);
-questions.oninput=()=>{preset.value=lines().length===1?'single':'custom';updateCount()};
+questions.oninput=updateCount;
 function metric(label,value){
  const box=block('div','','');box.append(block('small','',label),block('b','',value));return box;
 }
+function groupKey(d){
+ return ['auto','model'].includes(d.arithmetic_citation)?'math_'+d.arithmetic_citation:(d.table_citation||'not_applicable');
+}
+const groupLabels={math_auto:'Arithmetic · Automatic citations',math_model:'Arithmetic · Model-selected citations',auto:'Table counts · Automatic citations',model:'Table counts · Model-selected citations',not_applicable:'Other questions'};
 function summary(){
  $('#export').disabled=!runs.length;$('#discard').disabled=locked||!runs.length;
+ const report=$('#report');
+ report.replaceChildren();
+ for(const [key,label] of Object.entries(groupLabels)){
+  const subset=runs.filter(d=>groupKey(d)===key);
+  if(!subset.length)continue;
+  report.append(block('h3','',label),scoreCards(subset));
+ }
+ report.append(block('p','muted',runs.length?
+  runs.length+' questions · '+runs.filter(r=>!r.results.length).length+' skipped before generation · Results accumulate across runs':
+  'Run a question to see answers, timings and evidence here.'));
+}
+function scoreCards(subset){
  const grid=block('div','two','');
  for(const [id,name] of Object.entries(modelNames)){
-  const rows=runs.flatMap(x=>x.results).filter(r=>r.model===id);
+  const rows=subset.flatMap(x=>x.results).filter(r=>r.model===id);
   const timed=rows.filter(r=>r.mode!=='offline');
   const generated=rows.filter(r=>r.mode==='generated').length;
   const excerpts=rows.filter(r=>r.mode==='extractive').length;
@@ -440,12 +479,13 @@ function summary(){
   }
   const declined=timed.length-generated-excerpts;
   card.append(head,stats,track,block('small','',declined+' unanswered · '+(rows.length-timed.length)+' unavailable · '+rows.filter(r=>r.retry).length+' retries'));
-  if(rated.length)card.append(block('div','muted',rated.filter(r=>r.rating==='Correct').length+' correct out of '+rated.length+' reviewed'));
+  if(rated.length){
+    const correct=rated.filter(r=>r.rating==='Correct').length;
+    card.append(block('div','muted','Reviewed accuracy · '+(100*correct/rated.length).toFixed(1)+'% · '+correct+' correct / '+rated.length+' rated · '+(rows.length-rated.length)+' unrated'));
+  }
   grid.append(card);
  }
- $('#report').replaceChildren(grid,block('p','muted',runs.length?
-  runs.length+' questions · '+runs.filter(r=>!r.results.length).length+' skipped before generation · Results accumulate across runs':
-  'Run a question to see answers, timings and evidence here.'));
+ return grid;
 }
 const modes={generated:'Generated',extractive:'Excerpt',offline:'Unavailable',abstained:'Declined',source_only:'Source only'};
 function displayRun(data){
@@ -453,6 +493,8 @@ function displayRun(data){
  const head=block('div','head','');
  head.append(block('span','tag','Question '+runs.length),block('small','',data.retrieval+' · Retrieval '+data.retrieval_seconds.toFixed(3)+' s · Total '+data.seconds.toFixed(2)+' s'));
  box.append(head,block('h3','',data.question));
+ if(groupKey(data)!=='not_applicable')box.append(block('small','muted',groupLabels[groupKey(data)]));
+ if(data.calculation)box.append(block('p','muted','Python check · '+data.calculation.answer));
  if(!data.results.length)box.append(block('p','muted','No matching passages. Neither model ran.'));
  else{
   const grid=block('div','two','');
@@ -465,6 +507,7 @@ function displayRun(data){
    select.onchange=()=>{r.rating=select.value;summary()};
    review.append(select);
    card.append(title,block('small','',modes[r.mode]+' · '+r.citation+(r.retry?' · Retry':'')),block('p','reply',r.answer));
+   if(r.retry_reason)card.append(block('small','muted','First attempt · '+r.retry_reason.replaceAll('_',' ')));
    if(r.mode!=='offline')card.append(review);
    grid.append(card);
   }
@@ -487,19 +530,17 @@ $('#run').onclick=async()=>{
  if(!batch.length||batch.length>20||batch.some(q=>q.length<2||q.length>500)){
   progress.textContent='Use 1–20 questions of 2–500 characters each.';questions.focus();return;
  }
- if((preset.value==='report'&&!doc)||(preset.value==='portfolio'&&doc)){
-  progress.textContent=preset.value==='report'?'Upload the NVIDIA report first.':'Remove the PDF and select Try a demo to use project notes.';return;
- }
- const submittedPreset=preset.value;
- stopping=false;busy(true);questions.disabled=preset.disabled=true;
- setPreset('single');
+ const submittedPreset=batch.length===1?'single':'custom';
+ const policy=$('#tableCitation').value;
+ stopping=false;busy(true);questions.disabled=true;$('#tableCitation').disabled=true;
+ clearQuestions();
  $('#stop').hidden=batch.length===1;$('#stop').disabled=false;
  progress.classList.add('pending');let done=0;
  try{
   for(const question of batch){
    progress.textContent='Comparing '+(done+1)+' of '+batch.length+' · Waiting for both models';
    const data=await request('/compare',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question,document_id:doc?.document_id??null})});
+    body:JSON.stringify({question,document_id:doc?.document_id??null,table_citation:policy})});
    data.preset=submittedPreset;data.at=new Date().toISOString();
    runs.push(data);done++;displayRun(data);summary();
    if(stopping)break;
@@ -508,12 +549,11 @@ $('#run').onclick=async()=>{
  }catch(e){progress.textContent='Stopped after '+done+' questions. '+e.message}
  finally{
   if(done<batch.length){
-   preset.value=done===0?submittedPreset:'custom';
    questions.value=batch.slice(done).join('\n');
    questions.rows=Math.max(2,batch.length-done);
    updateCount();
   }
-  progress.classList.remove('pending');$('#stop').hidden=true;questions.disabled=preset.disabled=false;busy(false);
+  progress.classList.remove('pending');$('#stop').hidden=true;questions.disabled=false;$('#tableCitation').disabled=false;busy(false);
   if(comparing)questions.focus({preventScroll:true});
  }
 };
@@ -523,10 +563,12 @@ function csvCell(value){
  return '"'+s.replaceAll('"','""')+'"';
 }
 function csv(){
- const rows=[['utc','set','question','source','retrieval','retrieval_seconds','pair_seconds','model','model_seconds','mode','retry','citation_check','human_rating','answer','sources_json']];
+ const rows=[['utc','set','question','source','retrieval','retrieval_seconds','pair_seconds','model','model_seconds','mode','retry','citation_check','human_rating','answer','sources_json','reference_answer','retry_reason','outcome_reason','python_check','table_citation_mode','citation_assigned_by','arithmetic_citation_mode']];
  for(const d of runs){
   for(const r of d.results.length?d.results:[{mode:'no_matches'}]){
-   rows.push([d.at,d.preset,d.question,d.source,d.retrieval,d.retrieval_seconds,d.seconds,r.model,r.seconds,r.mode,r.retry,r.citation,r.rating,r.answer,JSON.stringify(d.sources)]);
+   rows.push([d.at,d.preset,d.question,d.source,d.retrieval,d.retrieval_seconds,d.seconds,r.model,r.seconds,r.mode,r.retry,r.citation,r.rating,r.answer,JSON.stringify(d.sources),'',r.retry_reason,r.reason,d.calculation?.answer,
+    d.table_citation,r.reason==='cell_verified'?(d.table_citation==='auto'?'backend':'model'):
+    r.reason==='arithmetic_verified'?(d.arithmetic_citation==='auto'?'backend':'model'):'',d.arithmetic_citation]);
   }
  }
  return rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
