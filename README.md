@@ -4,9 +4,11 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
-![Project Lens v2.3.0 home screen with PDF upload and an optional demo](docs/home-v23.png)
+![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
+
+[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24-development)
 
 ## Quick start
 
@@ -48,14 +50,14 @@ Stop the previous server with **Ctrl+C**. Choose one launch method on port 8003.
 EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --port 8003
 ```
 
-**Docker Desktop on Mac** · The container includes Python and the app dependencies. Ollama runs on the Mac.
+**Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.3 .
+docker build -t project-lens:v2.4-dev .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.3
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.4-dev
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -84,7 +86,9 @@ For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the
 
 Group search ranks passages within each PDF and interleaves them, keeping up to six passages or one per matching PDF for larger groups. Each source links to its original file and page. A missing match is reported separately. For explicit comparisons, a citation check looks for references to each matching file. It cannot verify the meaning of every claim. Use small groups to fit your model’s context window. The group ranker expands related terms, such as “delays” and “delayed”, alongside the original query. For explicit cross-document questions the app withholds an answer if a selected PDF contributes no evidence. A model can retry once after a failed citation check. A valid citation ID alone does not prove a claim.
 
-**Numerical checks across a selection.** For a supported single-cell count, Project Lens checks the row and column. For paired arithmetic, it requires both operands together and a unique supporting document. It never adds unrelated figures across files. For supported start dates and delays, Python compares the planned start with actual dates separately in each document. Ask can return these results directly. Compare models asks each model for the values independently, then assigns citations only after an exact match. These checks cover limited English date and table layouts. Other questions use ordinary retrieval and generated answers.
+**Evidence selection.** For supported questions about pending decisions or unresolved conclusions across PDFs, each model selects an excerpt separately from each file using a structured JSON response. The server attaches the original words, filename and passage ID. Check relevance manually. This path can take longer because each file gets its own call. Other comparisons can still use free-form generation.
+
+**Numerical checks across a selection.** For a supported single-cell count, Project Lens checks the row and column. For paired arithmetic, it requires both operands together and a unique supporting document. It never adds unrelated figures across files. For supported start dates and delays, Python compares the planned start with actual dates separately in each document. Ask can return these results directly. Compare models asks each model for the values independently, then assigns citations only after an exact match. These checks cover limited English date and table layouts. A verified cell or date reference appears separately in Compare and in the CSV python_check field, even if a model declines. Model scores exclude that reference.
 
 With the library enabled, send a list of saved IDs in `document_ids` to `/ask` or `/compare`. Omit `document_id` when sending the list. For history routes, join the sorted unique IDs with `~`. Removing any member deletes the comparison histories of groups containing it.
 
@@ -108,15 +112,23 @@ For Docker, rebuild the image and add `-v lens-vectors:/app/data -e CHROMA_DIR=/
 
 ## Check an answer against the PDF
 
-In the fictional Millhaven audit, **9 West retests remained unresolved**. Expand the first citation to see the “Still unresolved” row under “West” on page 3. Project Lens reads this value directly from the table.
+Select two PDFs in the library, click **Use selected**, and ask a question that spans both documents.
 
-![Project Lens cites page 3 and shows the table with 9 unresolved retests at West](docs/answer-v23.png)
+> Who were the interim and permanent managers in both reports?
+
+Qwen identifies Owen Kim and Rosa Diaz at Cedar Tool Library, then Leila Ford and Arun Shah at Alder Studio. Each paragraph links to the relevant page in its own report. Click a source label to inspect the passage and open the original PDF.
+
+![Qwen answers a question across two fictional reports with a separate page citation for each](docs/answer-v24.webp)
 
 ## Model comparison
 
-1. Upload a PDF or select **Try a demo**, then open **Compare models**.
+![Qwen and Llama identify Rosa Diaz as the permanent manager, with page links, response times and saved ratings](docs/compare-v24.webp)
+
+Both models answered six of seven questions in this session. The reviewer marked one answer per model as correct. The **100%** shown applies only to that single reviewed answer for each model.
+
+1. Select one or more PDFs or choose **Try a demo**, then open **Compare models**.
 2. Enter one question or paste up to 20 questions, one per line. The field starts empty for each new source. In group searches, file names label the evidence sent to the model.
-3. Click **Compare both**. Each pair shares one retrieval result. A citation such as `[2]` refers to the second passage. The card shows the PDF page separately.
+3. Click **Compare both**. Each pair shares one retrieval result. Click the document name and page number to inspect the evidence. In CSV exports, `[2]` refers to the second passage for that question.
 4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** for a portable copy. Demo and temporary PDF results disappear on refresh or source change. Exports include the source text.
 
 For supported PDF calculations and single-cell counts, **Automatic** checks the model’s number and links it to the supporting passage. **Model selects** also tests whether the model chooses the right passage. Separate scorecards keep those results apart. Other questions follow the usual citation checks.
@@ -125,11 +137,14 @@ For supported PDF calculations and single-cell counts, **Automatic** checks the 
 
 Rejections rose from 48 at East to 72 at West. Python checks the percentage increase using East as the baseline. **(72 − 48) ÷ 48 × 100 = 50%**. Qwen returned 50%. Project Lens withheld Llama’s incorrect number and displayed the checked calculation.
 
-![Qwen and Llama results side by side with the Python percentage check and the rejected answer](docs/compare-v23.png)
-
-*The comparison view replays one question from the saved Millhaven evaluation CSV. Timings are from the original run.*
+The [Millhaven evaluation](#millhaven-audit--v23) records the results from this earlier test.
 
 ## Evaluation results
+
+### Two reports and six yes/no questions · v2.4 development
+
+Both models answered five of six questions. A manual review counted five fully correct responses for Qwen and three for Llama. Python verified the opening dates and formatted the corresponding answers. Both models declined one question about lending. See the [question-level review](EVALUATION.md#opening-dates-and-yesno-questions) for the rubric and limitations.
+
 
 ### Millhaven audit · v2.3
 
@@ -162,17 +177,23 @@ The sample reports are outside the repository. These observations describe answe
 ```mermaid
 flowchart TD
     P["PDF upload"] --> C["Extract text and split each page"]
-    C --> R["Rank up to three passages"]
+    C --> R["Rank passages per selected PDF"]
+    C -->|Optional| Vectors["Chroma embedding cache"]
+    Vectors --> R
+    P -->|Optional| DB["SQLite document library"]
+    DB -->|Reopen PDFs| C
+    R --> G["Combine evidence from selected PDFs"]
     N["Demo notes"] --> R
-    R -->|No match| X["Skip generation"]
-    R -->|Search only| S["Show passages"]
-    R -->|Ask| A{"Direct answer available?"}
+    G -->|No match| X["Skip generation"]
+    G -->|Search only| S["Show passages"]
+    G -->|Ask| A{"Direct answer available?"}
     A -->|Yes| F["Show excerpt or calculation"]
     A -->|No| M["Selected model"]
-    R -->|Compare| B["Send the same passages to both models"]
+    G -->|Compare| B["Send the same passages to both models"]
     B --> V["Check each response and retry if needed"]
     M --> V
     V --> D["Show answer, excerpt or fallback with sources"]
+    D -->|Saved comparisons and ratings| DB
 ```
 
 - **Page citations** · [PDF search](pdf_search.py) extracts text in 180-word windows with 30 words of overlap. Windows stay on one page so each passage can link back to its source.

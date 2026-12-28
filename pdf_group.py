@@ -139,3 +139,41 @@ def schedule(q, hits):
         return None
     return dict(fields=result, unit="days" if delay else "YYYY-MM-DD",
                 answer=" · ".join(f"{hits[r['source']-1]['filename']} / {r['label']} {r['description']} [{r['source']}]" for r in result))
+
+
+def opening_check(question, hits):
+    """Only check a named opening with a unique, explicit plan and actual start."""
+    match = re.fullmatch(
+        r"did (.+?) (?:open|begin operations|start operations|launch|start) "
+        r"on (?:time|(?:its |the )?(?:originally )?(?:planned|scheduled) date)[?.!]*",
+        question.strip(), re.I)
+    if not match or any(h.get("incomplete_group") for h in hits):
+        return None
+    name = match[1]
+    if not re.fullmatch(r"[\w &'-]+", name):
+        return None
+    matches = []
+    for i, h in enumerate(hits, 1):
+        text = " ".join(h["text"].split())
+        if not re.search(r"\b"+re.escape(name)+r"\s+(?:planned|scheduled) to (?:start|begin|launch)\b", text, re.I):
+            continue
+        try:
+            pairs = timeline(text, h.get("tables", []))
+        except ValueError:
+            return None
+        if len(pairs) != 1 or pairs[0][0] != "Start":
+            return None
+        _, plan, actual = pairs[0]
+        # Require the actual start to refer to the same entity or its short name.
+        subject = "(?:"+re.escape(name)+"|the "+re.escape(name.split()[-1])+")"
+        if not re.search(r"(?:^|[.!?] )"+subject+r" (?:began operations|actually started|launched) on "+DATE, text, re.I):
+            return None
+        days = (actual-plan).days
+        def pretty(d):
+            return f"{d:%B} {d.day}, {d.year}"
+        answer = (f"Yes. {name} began operations on {pretty(actual)}, as planned." if not days else
+                  f"No. {name} began operations on {pretty(actual)}, {days} "
+                  f"{'day' if days == 1 else 'days'} after the planned start of {pretty(plan)}.")
+        matches.append(dict(source=i, kind="opening", planned=str(plan), actual=str(actual),
+                            verdict="no" if days else "yes", answer=f"{answer} [{i}]"))
+    return matches[0] if len(matches) == 1 else None

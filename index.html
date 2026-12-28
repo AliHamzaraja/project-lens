@@ -181,6 +181,47 @@ body:has(#drawer[open]){overflow:hidden}
  .hasLibrary .bar{margin:0 4%}
 }
 @media(max-width:420px){.hasLibrary .bar small{display:none}}
+
+#resultArea{scroll-margin-top:92px;margin:26px 0}
+#resultArea h2{font-size:22px}
+#resultArea .run{margin-top:12px;border:none;padding:0}
+#resultArea .run>h3{font-size:20px;line-height:1.35;margin:5px 0 12px;overflow-wrap:anywhere}
+#resultArea .model{margin:0;padding:17px;gap:9px}
+#resultArea .model .reply{margin:0}
+#resultArea .evidence{margin:10px 0;font-size:14px}
+#resultArea .evidence strong{display:block;font-size:12px;color:var(--green);margin-bottom:4px}
+#overview{margin:12px 0 16px}
+#overview .score{border:1px solid var(--line);background:white;padding:14px 16px;border-radius:15px}
+.score strong:before{content:'';display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:#168776}
+.score:last-child strong:before{background:#7661ae}
+.score .measure{display:flex;align-items:baseline;gap:7px;margin-top:6px;font-size:13px;color:var(--sub);flex-wrap:wrap}
+.measure b{color:var(--ink);font-size:22px;letter-spacing:-.7px;line-height:1.2}
+.measure span{margin-left:auto}
+#answerNav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-block:1px solid var(--line);padding:12px 0}
+#answerNav select{flex:1;min-width:0;width:100%;max-width:100%;text-overflow:ellipsis}
+#answerNav button{padding:9px 12px}
+#attention[aria-pressed=true]{background:#fff1d9;color:#784812;border-color:#d6ad64}
+#answerNav button:focus-visible{outline-offset:0}
+#report{margin:0}
+#report h3{margin:14px 0 8px}
+#resultArea .mutedNote{color:#855619;font-weight:600}
+#resultArea .run>p{margin:6px 0}
+#resultArea .skip{background:#fff7e9;border-radius:10px;padding:14px}
+#resultArea details{margin-top:14px}
+@media(max-width:720px){
+ #answerNav select{flex-basis:100%;order:-1}
+ #attention{margin-right:auto}
+ #overview{gap:7px}
+ #overview .score{padding:11px}
+ #resultArea{scroll-margin-top:136px}
+}
+
+.sourceLine{display:block;overflow-wrap:anywhere}
+.sourceLine+.sourceLine{margin-top:13px}
+.sourceLinks{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:5px}
+button.sourceChip{background:#eef7f3;border:1px solid #cde6dc;color:#105c52;border-radius:7px;padding:4px 8px;font-size:12px;line-height:1.45;max-width:100%;text-align:left;overflow-wrap:anywhere}
+button.sourceChip:hover{background:#d9eee6;text-decoration:underline}
+article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 </style></head>
 <body>
 <header><div class="wrap bar">
@@ -250,14 +291,24 @@ body:has(#drawer[open]){overflow:hidden}
 <div class="head"><small id="count"></small><div class="row"><button hidden id="stop">Stop after this pair</button><button class="primary" id="run">Compare both →</button></div></div>
 <div id="progress" role="status"></div>
 </div>
-<div class="head"><h2 id="resultsTitle">Session results</h2><div class="row"><button id="discard" class="link" disabled>Clear results</button><button id="export" disabled>Export CSV ↓</button></div></div>
-<div id="report"></div>
+<div id="resultArea" hidden tabindex="-1">
+<div class="head"><div><h2 id="resultsTitle">Comparison results</h2><small id="resultCount"></small></div>
+<div class="row"><button id="discard" class="link" disabled>Clear results</button><button id="export" disabled>Export CSV ↓</button></div></div>
+<div id="overview" class="two"></div>
+<div id="answerNav" role="group" aria-label="Browse answers">
+<button id="attention" aria-pressed="false" title="Show skipped questions and questions with missing or flagged answers">Needs attention</button>
+<select id="jump" aria-label="Choose a question"></select>
+<button id="prevAnswer" aria-label="Previous question">←</button>
+<button id="nextAnswer" aria-label="Next question">→</button>
+</div>
+<div id="runs"></div>
+<details><summary>Detailed metrics by question type</summary><div id="report"></div></details>
 <details><summary>How to read these results</summary>
 <p>Model time includes loading, queueing at Ollama and retries. Both requests start together, but Ollama may run them in sequence. Averages exclude unavailable models and questions with no matches.</p>
 <p>Reviewed accuracy counts Correct ratings divided by all ratings, including Partial and Incorrect. Unrated rows and searches with no matches are excluded.</p>
 <p>Generated answers have valid passage numbers. Excerpts copy source text. Neither check proves that a claim is correct. Review the evidence and rate each response yourself.</p>
 <p>Relevance is a similarity score, not a probability. Comparison skips direct heading and calculator shortcuts. Library PDFs keep comparisons until you clear them or delete the PDF. Demo and temporary results stay in this tab.</p></details>
-<div id="runs"></div>
+</div>
 </div>
 <footer><p id="sessionHint" hidden>Each question is independent. Changing sources clears this session. Export before leaving. CSV files include source text.</p>
 Built by Ali Hamza &nbsp; · &nbsp; <a href="https://github.com/AliHamzaraja/project-lens" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
@@ -421,15 +472,71 @@ function block(tag, className, text){
   el.textContent=text;
   return el;
 }
+function sourceName(s){
+  return (s.filename||s.title||'Document').replace(/\.pdf$/i,'').replace(/_/g,' ');
+}
+function presentSources(node,sources,cards,group){
+  const raw=node.textContent.replace(/^(yes|no|not established|unclear)[.,]?\s*(\[\d+\])\.?\s+([^[]+)$/i,
+    (_,verdict,ref,rest)=>verdict+'. '+rest.trim()+' '+ref);
+  if(!/\[\d+\]/.test(raw))return;
+  const parts=raw.split(/(?<=\]\.)\s+(?=[A-Z])|(?<=\])\n+/);
+  const groups=[];
+  for(const text of parts){
+    const match=text.match(/^(.+?)\s*((?:\[\d+\]\s*)+)([.?!]?)$/s);
+    if(!match||/\[\d+\]/.test(match[1])){
+      groups.push({text,refs:[]});continue;
+    }
+    const refs=[...new Set(match[2].match(/\d+/g).map(Number))];
+    if(refs.some(i=>!sources[i-1])){groups.push({text,refs:[]});continue}
+    let body=match[1]+match[3];
+    if(refs.length===1 && sources[refs[0]-1].filename){
+      const suffix=' in the '+sourceName(sources[refs[0]-1])+' report';
+      if(match[1].endsWith(suffix))body=match[1].slice(0,-suffix.length)+match[3];
+    }
+    const last=groups.at(-1);
+    if(last&&last.refs.join()===refs.join())last.text+=' '+body;
+    else groups.push({text:body,refs});
+  }
+  function link(i){
+    const s=sources[i-1];
+    const title=sourceName(s)+(s.page?' · Page '+s.page:'');
+    const button=block('button','sourceChip',title);
+    button.type='button';
+    button.title='Read supporting passage from '+title;
+    button.onclick=()=>{
+      group.open=true;
+      const card=cards[i-1];
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:'center'});
+    };
+    return button;
+  }
+  node.replaceChildren();
+  for(const item of groups){
+    const line=block('span','sourceLine','');
+    for(const piece of item.text.split(/(\[\d+\])/)){
+      const n=/^\[(\d+)\]$/.exec(piece);
+      line.append(n&&sources[n[1]-1]?link(+n[1]):piece);
+    }
+    if(item.refs.length){
+      const links=block('span','sourceLinks',item.refs.length===1?'Source':'Sources');
+      for(const i of item.refs)links.append(link(i));
+      line.append(links);
+    }
+    node.append(line);
+  }
+}
 function showPassages(turn, data){
   if(!data.sources.length)return;
   const group=document.createElement('details');
   group.open=data.mode!=='generated' && data.mode!=='extractive';
   const count=data.sources.length;
   group.append(block('summary','',count+' source passage'+(count===1?'':'s')));
+  const cards=[];
   data.sources.forEach((s,i)=>{
     const card=document.createElement('article');
-    const a=block('a','','['+(i+1)+'] '+s.title+' ↗');
+    card.tabIndex=-1;cards.push(card);
+    const a=block('a','',s.title+' ↗');
     a.href=s.page?(urls.get(s.document_id)||blobURL)+'#page='+s.page:s.url;
     a.target='_blank';
     a.rel='noopener noreferrer';
@@ -457,6 +564,7 @@ function showPassages(turn, data){
     card.append(block('p','',s.text));
     group.append(card);
   });
+  for(const node of turn.querySelectorAll('.reply,.calculationLine'))presentSources(node,data.sources,cards,group);
   turn.append(group);
 }
 function reveal(turn){
@@ -488,7 +596,7 @@ $('form').onsubmit=async e=>{
       body:JSON.stringify({question,generate,chat_model,...sourcePayload()})});
     if(id!==seq)return;
     byline.textContent='PROJECT LENS · '+labelFor(data)+' · '+((performance.now()-started)/1000).toFixed(2)+' s';
-    reply.textContent=data.answer;
+    reply.textContent=data.mode==='calculated'?readableSchedule(data.answer):data.answer;
     showPassages(turn,data);
     const again=block('button','link','Compare this question →');
     again.onclick=()=>{switchView(true);if(!locked){clearQuestions();questions.value=question;updateCount();questions.focus()}};
@@ -509,6 +617,66 @@ for(let i=0;i<38;i++){
 }
 const questions=$('#questions'), progress=$('#progress');
 const runs=[];
+let activeIndex=0, flaggedOnly=false;
+function showAnswers(){
+ const area=$('#resultArea');
+ if(!runs.length||!comparing)return;
+ area.focus({preventScroll:true});
+ area.scrollIntoView({block:'start'});
+}
+function flagged(d){
+ return !d.results.length||d.results.some(r=>!['generated','extractive'].includes(r.mode)||['Incorrect','Partial'].includes(r.rating));
+}
+function navigateAnswers(){
+ const jump=$('#jump'),filter=$('#attention');
+ const count=runs.filter(flagged).length;
+ if(!count)flaggedOnly=false;
+ filter.disabled=!count;
+ filter.textContent='Needs attention ('+count+')';
+ filter.setAttribute('aria-pressed',String(flaggedOnly));
+ jump.replaceChildren();
+ runs.forEach((d,i)=>{
+   if(!flaggedOnly||flagged(d))jump.add(new Option('Q'+(i+1)+' · '+d.question,i));
+ });
+ jump.value=String(activeIndex);
+ if(jump.selectedIndex<0&&jump.length){jump.selectedIndex=0;activeIndex=Number(jump.value)}
+ $('#prevAnswer').disabled=jump.selectedIndex<=0;
+ $('#nextAnswer').disabled=jump.selectedIndex>=jump.length-1;
+ for(const row of $('#runs').children)row.hidden=Number(row.dataset.index)!==activeIndex;
+}
+$('#attention').onclick=()=>{flaggedOnly=!flaggedOnly;navigateAnswers()};
+$('#jump').onchange=e=>{activeIndex=Number(e.target.value);navigateAnswers()};
+function stepAnswer(delta){
+ const jump=$('#jump');
+ const option=jump.options[jump.selectedIndex+delta];
+ if(option){activeIndex=Number(option.value);navigateAnswers()}
+}
+$('#prevAnswer').onclick=()=>stepAnswer(-1);
+$('#nextAnswer').onclick=()=>stepAnswer(1);
+function overview(){
+ const target=$('#overview');
+ target.replaceChildren();
+ const skipped=runs.filter(d=>!d.results.length).length;
+ $('#resultCount').textContent=runs.length+' question'+(runs.length===1?'':'s')+' · '+skipped+' skipped · '+(doc?.saved?'All saved runs for this selection':'Current session');
+ for(const [id,name] of Object.entries(modelNames)){
+  const rows=runs.flatMap(d=>d.results).filter(r=>r.model===id);
+  const answered=rows.filter(r=>['generated','extractive'].includes(r.mode)).length;
+  const rated=rows.filter(r=>r.rating);
+  const correct=rated.filter(r=>r.rating==='Correct').length;
+  const times=rows.filter(r=>r.mode!=='offline');
+  const speed=times.length?(times.reduce((n,r)=>n+r.seconds,0)/times.length).toFixed(2)+' s avg':'No timings';
+  const card=block('div','score',''),head=block('div','head',''),line=block('div','measure','');
+  head.append(block('strong','',name),block('small','',speed));
+  line.append(block('b','',answered+' / '+rows.length),block('small','','answered'),
+    block('span','',rated.length?'Rated accuracy '+(100*correct/rated.length).toFixed(1)+'% · '+rated.length+' rated':'Accuracy unrated'));
+  const eligible=rows.filter(r=>r.mode!=='offline').length;
+  const coverage=block('small','',(rated.length?correct+' correct · ':'')+rated.length+' of '+eligible+' reviewed');
+  coverage.style.display='block';
+  coverage.style.marginTop='6px';
+  card.append(head,line,coverage);target.append(card);
+ }
+}
+
 let comparing=false,locked=false,stopping=false;
 function switchView(value){
  comparing=value;
@@ -528,7 +696,7 @@ function switchView(value){
 }
 $('#past').onclick=()=>{
  switchView(true);
- $('#resultsTitle').scrollIntoView({block:'center'});
+ showAnswers();
 };
 $('#askTab').onclick=()=>switchView(false);
 $('#compareTab').onclick=()=>switchView(true);
@@ -542,7 +710,7 @@ function allowChange(){
  return !(runs.length||out.childElementCount)||confirm('Changing the source clears chat and comparisons. Continue?');
 }
 function clearResults(){
- runs.length=0;$('#runs').replaceChildren();progress.textContent='';summary();
+ activeIndex=0;flaggedOnly=false;runs.length=0;$('#runs').replaceChildren();progress.textContent='';summary();
 }
 $('#discard').onclick=async()=>{
  if(locked||!confirm(doc?.saved?'Permanently clear all comparisons and ratings for this selection? Files will remain saved.':'Clear all comparison results for this session?'))return;
@@ -575,6 +743,8 @@ function summary(){
  $('#past').textContent='View comparison history ('+runs.length+') →';
  $('#past').hidden=comparing||!doc?.saved||!runs.length;
  $('#export').disabled=!runs.length;$('#discard').disabled=locked||!runs.length;
+ $('#resultArea').hidden=!runs.length;
+ overview();navigateAnswers();
  const report=$('#report');
  report.replaceChildren();
  for(const [key,label] of Object.entries(groupLabels)){
@@ -604,7 +774,7 @@ function scoreCards(subset){
     const part=block('span','','');part.style.width=(100*n/(rows.length||1))+'%';track.append(part);
   }
   const declined=timed.length-generated-excerpts;
-  card.append(head,stats,track,block('small','',declined+' unanswered · '+(rows.length-timed.length)+' unavailable · '+rows.filter(r=>r.retry).length+' retries'));
+  card.append(head,stats,track,block('small','',declined+' unanswered · '+(rows.length-timed.length)+' unavailable · '+rows.filter(r=>r.retry).length+' responses retried'));
   if(rated.length){
     const correct=rated.filter(r=>r.rating==='Correct').length;
     card.append(block('div','muted','Reviewed accuracy · '+(100*correct/rated.length).toFixed(1)+'% · '+correct+' correct / '+rated.length+' rated · '+(rows.length-rated.length)+' unrated'));
@@ -614,15 +784,65 @@ function scoreCards(subset){
  return grid;
 }
 const modes={generated:'Generated',extractive:'Excerpt',offline:'Unavailable',abstained:'Declined',source_only:'Source only'};
+// Present only the application's structured schedule strings. Keep raw rows for CSV.
+function readableSchedule(raw){
+ const rows=[];
+ for(const part of raw.split(' · ')){
+  const m=part.match(/^(.+)\.pdf \/ (.+?) (?:— )?(?:(\d{4}-\d\d-\d\d)(?: → (\d{4}-\d\d-\d\d) \((\d+) days?\))?|(\d+) days?) (\[\d+\])$/i);
+  if(!m)return raw;
+  const [,file,label,start,end,elapsed,count,ref]=m;
+  const date=iso=>{
+   const d=new Date(iso+'T00:00:00Z');
+   if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==iso)return null;
+   return d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
+  };
+  if((start&&!date(start))||(end&&!date(end)))return raw;
+  const name=file.replace(/_/g,' ')+(label==='Start'?'':' ('+label+')');
+  const days=elapsed??count;
+  const action=days===undefined?'began operations on '+date(start):
+    Number(days)===0?'started on time':'started '+days+(Number(days)===1?' day':' days')+' late';
+  const detail=end&&Number(days)>0?' ('+date(end)+' instead of '+date(start)+')':end?' ('+date(end)+')':'';
+  rows.push({name,ref,action,detail,label});
+ }
+ if(rows.length===2&&rows.every(r=>r.label==='Start'&&r.action===rows[0].action&&!r.detail)
+    &&rows[0].name!==rows[1].name){
+  const [a,b]=rows;
+  return a.name+' and '+b.name+' both '+a.action+' '+a.ref+' '+b.ref+'.';
+ }
+ return rows.map(r=>r.name+' '+r.action+r.detail+' '+r.ref+'.').join('\n');
+}
+
 function displayRun(data){
- const box=block('div','run','');
+ const box=block('div','run','');box.dataset.index=runs.length-1;
  const head=block('div','head','');
  head.append(block('span','tag','Question '+runs.length+(data.at?' · '+new Date(data.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'')),block('small','',data.retrieval+' · Retrieval '+data.retrieval_seconds.toFixed(3)+' s · Total '+data.seconds.toFixed(2)+' s'));
  box.append(head,block('h3','',data.question));
  if(groupKey(data)!=='not_applicable')box.append(block('small','muted',groupLabels[groupKey(data)]));
  if(data.missing?.length)box.append(block('p','muted','No matching passages in '+data.missing.join(', ')+'.'));
- if(data.calculation)box.append(block('p','muted','Python check · '+data.calculation.answer));
- if(!data.results.length)box.append(block('p','muted','No matching passages. Neither model ran.'));
+ if(data.delay_excerpt){
+   const note=block('div','evidence','');
+   note.append(block('strong','','From the report · separate from model answers'),
+               block('div','calculationLine',data.delay_excerpt));
+   box.append(note);
+ }
+ if(data.calculation){
+   const reference=block('div','evidence','');
+   const fallback=data.results.some(r=>['abstained','offline','source_only'].includes(r.mode))
+     && !data.sources.some(h=>h.incomplete_group);
+   reference.append(block('strong','',fallback?'Python answer · independent of model scores':'Python check · separate from model results'));
+   for(const line of readableSchedule(data.calculation.answer).split('\n'))reference.append(block('div','calculationLine',line));
+   let referenceContainer=reference;
+   if(!fallback&&data.results.length&&data.results.every(r=>r.reason==='schedule_verified')){
+     referenceContainer=block('details','','');
+     referenceContainer.append(block('summary','','Show Python verification'),reference);
+   }
+   if(fallback){
+     reference.style.cssText='background:#e8f6ef;border-left:4px solid #168776;padding:16px;border-radius:10px';
+     reference.append(block('small','','Rate each model on its own response. The Python answer earns no model credit.'));
+   }
+   box.append(referenceContainer);
+ }
+ if(!data.results.length)box.append(block('p','skip','No matching evidence. This question was skipped for both models.'));
  else{
   const grid=block('div','two','');
   for(const r of data.results){
@@ -645,7 +865,13 @@ function displayRun(data){
     }finally{select.disabled=false}
    };
    review.append(select);
-   card.append(title,block('small','',modes[r.mode]+' · '+r.citation+(r.retry?' · Retry':'')),block('p','reply',r.answer));
+   const schedule=r.reason==='schedule_verified';
+   const status=schedule?(data.calculation?.kind==='opening'?'Model verdict and dates verified · Python formatted the answer':'Checked against the PDF dates'):r.citation==='Valid source IDs'?'Generated with sources':modes[r.mode]+' · '+r.citation;
+   const answer=schedule?readableSchedule(r.answer):r.answer;
+   card.append(title,block('p','reply',answer),block('small','',status+(r.retry?' · Retry':'')));
+   if(r.mode==='abstained')card.querySelector('small').classList.add('mutedNote');
+   if(data.calculation && ['abstained','offline','source_only'].includes(r.mode) && !data.sources.some(h=>h.incomplete_group))
+     card.append(block('small','','See the independent Python answer above.'));
    if(r.retry_reason)card.append(block('small','muted','First attempt · '+r.retry_reason.replaceAll('_',' ')));
    if(r.mode!=='offline')card.append(review);
    grid.append(card);
@@ -654,7 +880,7 @@ function displayRun(data){
   const focus=doc?.ids?null:data.sources[0]?.focus;
   if(focus){
    const note=block('div','evidence','');
-   note.append(block('strong','',focus.label+' · PDF page '+data.sources[0].page+' [1]'),
+   note.append(block('strong','',focus.label+' · PDF page '+data.sources[0].page),
                block('div','',focus.quote));
    box.append(note);
   }
@@ -681,6 +907,7 @@ $('#run').onclick=async()=>{
    const data=await request('/compare',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({question,...sourcePayload(),table_citation:policy,preset:submittedPreset})});
    data.preset=submittedPreset;data.at??=new Date().toISOString();
+   if(!done){activeIndex=runs.length;flaggedOnly=false}
    runs.push(data);done++;displayRun(data);summary();
    if(stopping)break;
   }
@@ -693,7 +920,8 @@ $('#run').onclick=async()=>{
    updateCount();
   }
   progress.classList.remove('pending');$('#stop').hidden=true;questions.disabled=false;$('#tableCitation').disabled=false;busy(false);
-  if(comparing)questions.focus({preventScroll:true});
+  if(comparing&&done===batch.length)showAnswers();
+  else if(comparing)questions.focus({preventScroll:true});
  }
 };
 function csvCell(value){
@@ -706,7 +934,7 @@ function csv(){
  for(const d of runs){
   for(const r of d.results.length?d.results:[{mode:'no_matches'}]){
    rows.push([d.at,d.preset,d.question,d.source,d.retrieval,d.retrieval_seconds,d.seconds,r.model,r.seconds,r.mode,r.retry,r.citation,r.rating,r.answer,JSON.stringify(d.sources),'',r.retry_reason,r.reason,d.calculation?.answer,
-    d.table_citation,r.reason==='schedule_verified'?'backend':r.reason==='cell_verified'?(d.table_citation==='auto'?'backend':'model'):
+    d.table_citation,['schedule_verified','document_excerpts','recovered_excerpt'].includes(r.reason)?'backend':r.reason==='cell_verified'?(d.table_citation==='auto'?'backend':'model'):
     r.reason==='arithmetic_verified'?(d.arithmetic_citation==='auto'?'backend':'model'):'',d.arithmetic_citation]);
   }
  }
