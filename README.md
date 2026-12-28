@@ -6,7 +6,9 @@ Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a
 
 [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
-![Project Lens v2.3.0 home screen with PDF upload and an optional demo](docs/home-v23.png)
+![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
+
+[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24-development)
 
 ## Quick start
 
@@ -110,15 +112,23 @@ For Docker, rebuild the image and add `-v lens-vectors:/app/data -e CHROMA_DIR=/
 
 ## Check an answer against the PDF
 
-In the fictional Millhaven audit, **9 West retests remained unresolved**. Expand the first citation to see the “Still unresolved” row under “West” on page 3. Project Lens reads this value directly from the table.
+Select two PDFs in the library, click **Use selected**, and ask a question that spans both documents.
 
-![Project Lens cites page 3 and shows the table with 9 unresolved retests at West](docs/answer-v23.png)
+> Who were the interim and permanent managers in both reports?
+
+Qwen identifies Owen Kim and Rosa Diaz at Cedar Tool Library, then Leila Ford and Arun Shah at Alder Studio. Each paragraph links to the relevant page in its own report. Click a source label to inspect the passage and open the original PDF.
+
+![Qwen answers a question across two fictional reports with a separate page citation for each](docs/answer-v24.webp)
 
 ## Model comparison
 
-1. Upload a PDF or select **Try a demo**, then open **Compare models**.
+![Qwen and Llama identify Rosa Diaz as the permanent manager, with page links, response times and saved ratings](docs/compare-v24.webp)
+
+Both models answered six of seven questions in this session. The reviewer marked one answer per model as correct. The **100%** shown applies only to that single reviewed answer for each model.
+
+1. Select one or more PDFs or choose **Try a demo**, then open **Compare models**.
 2. Enter one question or paste up to 20 questions, one per line. The field starts empty for each new source. In group searches, file names label the evidence sent to the model.
-3. Click **Compare both**. Each pair shares one retrieval result. A citation such as `[2]` refers to the second passage. The card shows the PDF page separately.
+3. Click **Compare both**. Each pair shares one retrieval result. Click the document name and page number to inspect the evidence. In CSV exports, `[2]` refers to the second passage for that question.
 4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** for a portable copy. Demo and temporary PDF results disappear on refresh or source change. Exports include the source text.
 
 For supported PDF calculations and single-cell counts, **Automatic** checks the model’s number and links it to the supporting passage. **Model selects** also tests whether the model chooses the right passage. Separate scorecards keep those results apart. Other questions follow the usual citation checks.
@@ -127,9 +137,7 @@ For supported PDF calculations and single-cell counts, **Automatic** checks the 
 
 Rejections rose from 48 at East to 72 at West. Python checks the percentage increase using East as the baseline. **(72 − 48) ÷ 48 × 100 = 50%**. Qwen returned 50%. Project Lens withheld Llama’s incorrect number and displayed the checked calculation.
 
-![Qwen and Llama results side by side with the Python percentage check and the rejected answer](docs/compare-v23.png)
-
-*The comparison view replays one question from the saved Millhaven evaluation CSV. Timings are from the original run.*
+The [Millhaven evaluation](#millhaven-audit--v23) records the results from this earlier test.
 
 ## Evaluation results
 
