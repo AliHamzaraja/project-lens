@@ -41,6 +41,14 @@ The Phase 3 export covered 8 of 11. A local Phase 4 keyword replay covered 11 of
 
 To repeat, keep the original export. Select the same PDFs, use the same embedding and chat models and submit the 12 questions again. Export history and score only the newest batch. Inspect file, page and supporting text for each claim. Count retry success separately from first-attempt success. Repeat on unfamiliar documents before generalizing.
 
+### Phase 4 live retest and targeted follow-up
+
+The December 28 export has 11 answerable questions and one unsupported budget query. All required pages appeared in the hybrid results. Using the same manual rubric, Qwen had 7 fully correct answers and 4 abstentions. Llama had 4 correct answers, 1 wrong answer and 6 abstentions. Treat these results as observations on a small development set. The models themselves were not retrained.
+
+Qwen retained the five previously correct answers, added delay causes and actual starts, and declined the cleaned count and limitations questions that it previously answered incorrectly. Its remaining failures were elapsed days (schedule mismatch), pending decisions (number or quote check), cleaned count and limitations (model abstention). The export does not preserve raw rejected replies, so the reason for a schedule mismatch cannot be narrowed to formatting or arithmetic. Llama cited both documents for a pending-decision question but invented an outcome and omitted one decision.
+
+The follow-up isolates evidence per file for supported decision and uncertainty questions. Record exact excerpts as selections, score relevance manually and never credit a Python reference as a model answer. Compare both models again using the same 12 questions and the same automatic table citation setting. Check the latest batch only. Do not infer a new accuracy rate from mock responses or a replay.
+
 ## Millhaven regression test
 
 Use the same three-page fictional Millhaven audit in both runs. These questions are manual evaluation material and are never loaded by the app.
@@ -126,3 +134,33 @@ The source badge and the method field inside the CSV sources_json identify how e
 The original question and source text go to the model. A semantic score uses a different scale from a blended score. Stopword-only queries skip retrieval. A conservative English heuristic rejects weak matches when a capitalized subject after a preposition is missing. This can miss names, spelling variants or paraphrases. The method does not validate the final answer.
 
 For a repeat run, upload the same PDF, open Compare models and paste the original questions into the question box, one per line. Use the same models and settings. Export a new CSV and compare coverage, supported answers, retries and latency separately. Include unrelated questions and a second document before drawing broader conclusions.
+
+### Multi-document comparison review
+
+When two attempts still leave a missing citation, the app can request one
+structured selection of source sentences. The server copies those sentences
+and assigns passage IDs. A recovered excerpt needs human review for relevance
+and completeness. It is counted as an excerpt and tagged recovered_excerpt.
+A Python fallback does not change a model failure into a success.
+
+For a live regression check, export the baseline and repeat the same questions
+with the same PDFs, settings and models. Review the new rows separately. Check
+roles in each report, counts for both months, approval versus a proposal, and
+planned versus actual dates including a zero delay. Also test an unsupported
+question. Record answer coverage, correct / rated, review coverage and latency.
+Verify ratings after reopening the selection and inspect the exported CSV.
+
+### Checking yes/no answers about delays
+
+A valid source number can accompany a wrong verdict. For PDF questions, the
+prompt now asks for a direct answer and allows uncertainty. For simple
+"Did X delay Y?" questions, a narrow check looks for an explicit delay
+statement or a different delayed activity followed by Y continuing.
+A conflict triggers one retry. On repeated conflict, Ask shows a source
+excerpt and Compare keeps the missed answer separate from that excerpt.
+Continuation alone cannot establish that every transaction was on time.
+The check does not cover all paraphrases, negations or conflicting timelines.
+
+Test both the affected activity and a continuing activity, then ask about
+a cause the report does not establish. Check the cited passage and verdict
+separately. Rerun the questions because saved answers are unchanged.
