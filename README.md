@@ -4,7 +4,7 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens v2.3.0 home screen with PDF upload and an optional demo](docs/home-v23.png)
 
@@ -48,14 +48,14 @@ Stop the previous server with **Ctrl+C**. Choose one launch method on port 8003.
 EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --port 8003
 ```
 
-**Docker Desktop on Mac** · The container includes Python and the app dependencies. Ollama runs on the Mac.
+**Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.3 .
+docker build -t project-lens:v2.4-dev .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.3
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.4-dev
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -133,6 +133,11 @@ Rejections rose from 48 at East to 72 at West. Python checks the percentage incr
 
 ## Evaluation results
 
+### Two reports and six yes/no questions · v2.4 development
+
+Both models answered five of six questions. A manual review counted five fully correct responses for Qwen and three for Llama. Python verified the opening dates and formatted the corresponding answers. Both models declined one question about lending. See the [question-level review](EVALUATION.md#opening-dates-and-yesno-questions) for the rubric and limitations.
+
+
 ### Millhaven audit · v2.3
 
 On a fictional three-page audit, the Qwen pipeline produced 12 correct outcomes from 12 questions and the Llama pipeline produced 8. The review credited appropriate refusals. Four questions used automatic citation checks, including three calculations. Llama gave a wrong percentage that the validator withheld.
@@ -164,17 +169,23 @@ The sample reports are outside the repository. These observations describe answe
 ```mermaid
 flowchart TD
     P["PDF upload"] --> C["Extract text and split each page"]
-    C --> R["Rank up to three passages"]
+    C --> R["Rank passages per selected PDF"]
+    C -->|Optional| Vectors["Chroma embedding cache"]
+    Vectors --> R
+    P -->|Optional| DB["SQLite document library"]
+    DB -->|Reopen PDFs| C
+    R --> G["Combine evidence from selected PDFs"]
     N["Demo notes"] --> R
-    R -->|No match| X["Skip generation"]
-    R -->|Search only| S["Show passages"]
-    R -->|Ask| A{"Direct answer available?"}
+    G -->|No match| X["Skip generation"]
+    G -->|Search only| S["Show passages"]
+    G -->|Ask| A{"Direct answer available?"}
     A -->|Yes| F["Show excerpt or calculation"]
     A -->|No| M["Selected model"]
-    R -->|Compare| B["Send the same passages to both models"]
+    G -->|Compare| B["Send the same passages to both models"]
     B --> V["Check each response and retry if needed"]
     M --> V
     V --> D["Show answer, excerpt or fallback with sources"]
+    D -->|Saved comparisons and ratings| DB
 ```
 
 - **Page citations** · [PDF search](pdf_search.py) extracts text in 180-word windows with 30 words of overlap. Windows stay on one page so each passage can link back to its source.

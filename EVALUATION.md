@@ -164,3 +164,20 @@ The check does not cover all paraphrases, negations or conflicting timelines.
 Test both the affected activity and a continuing activity, then ask about
 a cause the report does not establish. Check the cited passage and verdict
 separately. Rerun the questions because saved answers are unchanged.
+
+## Opening dates and yes/no questions
+
+The December 27 local run used six questions about two fictional reports, Alder Studio and Cedar Tool Library. Both models received the same retrieved evidence for each question. The CSV had no saved human ratings. The table records a separate manual review of the displayed answers, including application checks and formatting.
+
+| Question | Qwen 2.5 7B | Llama 3.2 3B | Evidence used for review |
+| --- | --- | --- | --- |
+| Did the scanner delay lending? | Abstained | Abstained | Lending continued using paper records. |
+| Did it delay the catalog? | Correct | Correct | The catalog was delayed two days. |
+| Did the Friday class cause visits to rise? | Correct | Partial | Causation was undetermined. Llama opened with a categorical denial. |
+| Did Alder open as planned? | Correct | Correct | April 29 to May 4 spans five days. |
+| Did Cedar open on time? | Correct | Correct | Both dates were May 4. |
+| Did both approve Sunday opening? | Correct | Partial | Cedar approved it. Alder still had a proposal. Llama also called Cedar's status unknown. |
+
+Each model answered 5/6. Counting only fully correct responses across all six gives Qwen 5/6 and Llama 3/6. The dashboard uses only saved ratings for reviewed accuracy. It shows unrated until a user enters ratings. Both opening answers used Python verification and formatting. These results describe the complete app on a small repeated test set. They cannot estimate general model accuracy.
+
+Repeat with different dates, names, and unrelated delays before drawing broader conclusions. Keep runs separate and check each answer against its own source links.
