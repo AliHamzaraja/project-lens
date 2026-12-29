@@ -189,3 +189,36 @@ def delay_mismatch(check, answer, refs):
     if kind == "yes":
         return not re.match(r"yes\b", plain, re.I)
     return not re.match(r"(?:no\b|not established\b|unclear\b)", plain, re.I)
+
+
+def comparison_quotes(question, hits):
+    """Recover one unambiguous numerical sentence per file from retrieved text."""
+    if not re.match(r"^compare\b", question.strip(), re.I):
+        return None
+    if any(h.get("incomplete_group") or h.get("focus") for h in hits):
+        return None
+    words = set(re.findall(r"\w+", question.casefold()))
+    # Keep the metric and qualifiers. Don't infer derived values from excerpts.
+    required = words - set("compare both each all the at in of for across between reports documents files".split())
+    # Match simple plural variants without dropping the subject.
+    def forms(tokens):
+        return {t[:-1] if len(t) > 4 and t.endswith("s") and not t.endswith("ss") else t
+                for t in tokens}
+
+    required = forms(required)
+    if len(required) < 2 or required & {"difference", "combined", "total", "ratio", "increase", "decrease"}:
+        return None
+    sources = {}
+    for i, hit in enumerate(hits, 1):
+        options = sources.setdefault(hit["document_id"], {})
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", hit["text"]):
+            sentence = sentence.strip()
+            tokens = set(re.findall(r"\w+", sentence.casefold()))
+            if (required <= forms(tokens) and len(sentence) <= 500
+                    and re.search(r"\d", sentence) and sentence.endswith((".", "!", "?"))
+                    and not re.search(r"\[|\]|[“”]", sentence)):
+                options.setdefault(sentence, i)
+    if len(sources) < 2 or any(len(opts) != 1 for opts in sources.values()):
+        return None
+    return "\n\n".join(f'{hits[i-1]["filename"]} — “{sentence}” [{i}]'
+                        for opts in sources.values() for sentence, i in opts.items())

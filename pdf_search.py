@@ -3,6 +3,8 @@ from io import BytesIO
 from secrets import token_urlsafe
 from threading import Lock
 import re
+import os
+import pdf_rank
 import pdf_tables
 import vector_store
 import numpy as np
@@ -19,10 +21,16 @@ _lock = Lock()
 def split_page(text):
     """Keep page boundaries intact, with 30 words of context across windows."""
     words = text.split()
-    for start in range(0, len(words), 150):
-        yield " ".join(words[start:start + 180])
-        if start + 180 >= len(words):
+    start = 0
+    while start < len(words):
+        end = min(start + 180, len(words))
+        if end < len(words) and os.getenv("LENS_CHUNKS") == "sentence":
+            end = next((i for i in range(end, start + 139, -1)
+                        if words[i-1].endswith((".", "!", "?"))), end)
+        yield " ".join(words[start:end])
+        if end == len(words):
             break
+        start = end - 30
 
 
 def extract(raw, page_lines=None, tables=None):
@@ -164,7 +172,7 @@ class Document:
             return None
         return excerpt
 
-    def search(self, question, query_embedding=None, variants=""):
+    def search(self, question, query_embedding=None, variants="", *, grouped=False):
         vectorizer = self.vectorizer
         terms = {t for t in vectorizer.build_analyzer()(question) if " " not in t}
         if not terms:
@@ -224,7 +232,8 @@ class Document:
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense
             ranked = [i for i in np.argsort(-scores) if i in spans or lexical[i] >= MIN_LEXICAL]
-            indices = sorted(ranked, key=lambda i: i not in spans)[:3]
+            limit = 10 if pdf_rank.MODE == "cross" else 3
+            indices = sorted(ranked, key=lambda i: i not in spans)[:limit]
         else:
             if dense is None or dense.max() < MIN_SEMANTIC:
                 return []
@@ -243,7 +252,7 @@ class Document:
                 hits[-1]["tables"] = self.tables[i]
             if i in spans:
                 hits[-1]["focus"] = spans[i]
-        return hits
+        return hits if grouped else pdf_rank.order(question, [hits])
 
 
 def save(doc, key=None):

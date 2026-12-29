@@ -11,6 +11,7 @@ import httpx
 import numpy as np
 import document_store
 import pdf_search
+import pdf_rank
 import pdf_evidence
 import pdf_group
 import pdf_math
@@ -481,6 +482,11 @@ def generate(question, hits, model=CHAT, automatic=False):
         if not grouped:
             break
         if attempt == 2:
+            if failure == "unsupported_number_or_quote" and pdf_group.cross_document(question):
+                excerpt = pdf_evidence.comparison_quotes(question, hits)
+                if excerpt:
+                    return dict(mode="extractive", answer=excerpt, reason="recovered_excerpt",
+                                attempts=attempt, retry_reason=previous, sources=hits)
             if failure == "missing_citation" and not focus:
                 try:
                     excerpt = pdf_evidence.recover(question, hits, model, ollama,
@@ -495,6 +501,11 @@ def generate(question, hits, model=CHAT, automatic=False):
             return dict(mode="abstained", answer=UNKNOWN, reason=failure,
                         retry_reason=previous, sources=hits, attempts=attempt)
         previous = failure
+        if failure == "unsupported_number_or_quote":
+            messages[0]["content"] += (
+                " A number or quote failed verification. Report only the requested values "
+                "exactly as printed, one sentence per file with its own source ID. "
+                "Do not calculate differences, totals or percentages. Avoid quotation marks.")
         messages[0]["content"] += (
             " Rewrite from the evidence. Use the exact form: statement [1]. "
             "Choose the correct passage ID for each statement. For a question about "
@@ -584,7 +595,7 @@ class PdfGroup:
         groups = []
         vector = embed([question]) if DENSE else None
         for key in self.keys:
-            passages = active_pdf(key).search(question, vector, pdf_group.expansion(question))
+            passages = active_pdf(key).search(question, vector, pdf_group.expansion(question), grouped=True)
             if not passages:
                 self.missing.append(self.labels[key])
                 continue
@@ -592,7 +603,7 @@ class PdfGroup:
                 hit.update(document_id=key, filename=self.labels[key],
                            title=f"{self.labels[key]} · Page {hit['page']}")
             groups.append(passages)
-        ranked = [group[i] for i in range(3) for group in groups if i < len(group)]
+        ranked = pdf_rank.order(question, groups)
         hits = pdf_group.rank(question, ranked[:max(6, len(groups))])
         if self.missing and pdf_group.cross_document(question):
             for hit in hits:
@@ -824,7 +835,9 @@ def compare(query: Comparison):
                 arithmetic_citation=policy if calculation else "not_applicable",
                 calculation=calculation, question=question, source=doc.name if doc else "Project notes",
                 sources=hits, results=rows, retrieval_seconds=retrieval,
-                retrieval="Hybrid · " + DENSE if DENSE else "TF-IDF",
+                retrieval=("Hybrid · " + DENSE if DENSE else "TF-IDF") + (
+                    " · cross-encoder" if doc and pdf_rank.MODE == "cross" else
+                    " · coverage" if grouped and pdf_rank.MODE == "coverage" else ""),
                 seconds=round(perf_counter() - start, 3))
     if grouped:
         result["missing"] = doc.missing

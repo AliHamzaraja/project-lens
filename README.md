@@ -8,7 +8,7 @@ Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
-[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24-development)
+[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24) · [Retrieval benchmark](BENCHMARK.md)
 
 ## Quick start
 
@@ -62,7 +62,7 @@ docker run --rm -p 127.0.0.1:8003:8000 \
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
 
-### Local document library (v2.4 development)
+### Local document library (v2.4)
 
 With Docker Desktop and Ollama running on your Mac, stop any other Project Lens server using the same data folder. Run these commands from the project root.
 
@@ -141,7 +141,7 @@ The [Millhaven evaluation](#millhaven-audit--v23) records the results from this 
 
 ## Evaluation results
 
-### Two reports and six yes/no questions · v2.4 development
+### Two reports and six yes/no questions · v2.4
 
 Both models answered five of six questions. A manual review counted five fully correct responses for Qwen and three for Llama. Python verified the opening dates and formatted the corresponding answers. Both models declined one question about lending. See the [question-level review](EVALUATION.md#opening-dates-and-yesno-questions) for the rubric and limitations.
 
