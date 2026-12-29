@@ -3,6 +3,8 @@ from io import BytesIO
 from secrets import token_urlsafe
 from threading import Lock
 import re
+import os
+import pdf_rank
 import pdf_tables
 import vector_store
 import numpy as np
@@ -16,13 +18,34 @@ _cache = {}
 _lock = Lock()
 
 
-def split_page(text):
+def chunk_mode():
+    mode = os.getenv("LENS_CHUNKS", "sentence")
+    if mode not in ("fixed", "sentence"):
+        raise ValueError("LENS_CHUNKS must be fixed or sentence")
+    return mode
+
+
+def split_page(text, mode=None):
     """Keep page boundaries intact, with 30 words of context across windows."""
+    mode = mode or chunk_mode()
     words = text.split()
-    for start in range(0, len(words), 150):
-        yield " ".join(words[start:start + 180])
-        if start + 180 >= len(words):
+    start = 0
+    while start < len(words):
+        end = min(start + 180, len(words))
+        if end < len(words) and mode == "sentence":
+            end = next((i for i in range(end, start + 139, -1)
+                        if words[i-1].endswith((".", "!", "?"))), end)
+        yield " ".join(words[start:end])
+        if end == len(words):
             break
+        start = end - 30
+
+
+def _append_chunks(chunks, number, text, mode):
+    for chunk in split_page(text, mode):
+        if len(chunks) >= 500 or len(chunk) > 12000:
+            raise HTTPException(413, "Too much text. Try a shorter document.")
+        chunks.append((number, chunk))
 
 
 def extract(raw, page_lines=None, tables=None):
@@ -30,13 +53,14 @@ def extract(raw, page_lines=None, tables=None):
         raise HTTPException(413, "Choose a PDF under 10 MB.")
     if not raw.startswith(b"%PDF-"):
         raise HTTPException(422, "Choose a valid PDF file.")
+    mode = chunk_mode()
     try:
         reader = PdfReader(BytesIO(raw))
         if reader.is_encrypted:
             raise HTTPException(422, "Use an unencrypted PDF.")
         if len(reader.pages) > 100:
             raise HTTPException(413, "Choose a PDF of at most 100 pages.")
-        chunks, skipped = [], []
+        chunks, skipped, texts = [], [], []
         for number, page in enumerate(reader.pages, 1):
             text, grids = pdf_tables.read_page(page)
             if tables is not None and grids:
@@ -45,10 +69,20 @@ def extract(raw, page_lines=None, tables=None):
                 page_lines[number] = [line.strip() for line in text.splitlines() if line.strip()]
             if not text.strip():
                 skipped.append(number)
-            for chunk in split_page(text):
-                if len(chunks) >= 500 or len(chunk) > 12000:
-                    raise HTTPException(413, "Too much text. Try a shorter document.")
-                chunks.append((number, chunk))
+            # A previously accepted PDF may exceed the limits after reflow.
+            # Retry the whole document with fixed windows, without reparsing.
+            if mode == "sentence":
+                texts.append(text)
+            try:
+                _append_chunks(chunks, number, text, mode)
+            except HTTPException as exc:
+                if mode == "fixed" or exc.status_code != 413:
+                    raise
+                mode = "fixed"
+                chunks.clear()
+                for n, earlier in enumerate(texts, 1):
+                    _append_chunks(chunks, n, earlier, mode)
+                texts.clear()
         if not chunks:
             raise HTTPException(422, "No readable text. Run OCR on scanned pages first.")
         return len(reader.pages), skipped, chunks
@@ -164,7 +198,7 @@ class Document:
             return None
         return excerpt
 
-    def search(self, question, query_embedding=None, variants=""):
+    def search(self, question, query_embedding=None, variants="", *, grouped=False):
         vectorizer = self.vectorizer
         terms = {t for t in vectorizer.build_analyzer()(question) if " " not in t}
         if not terms:
@@ -224,7 +258,8 @@ class Document:
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense
             ranked = [i for i in np.argsort(-scores) if i in spans or lexical[i] >= MIN_LEXICAL]
-            indices = sorted(ranked, key=lambda i: i not in spans)[:3]
+            limit = 10 if pdf_rank.MODE == "cross" else 3
+            indices = sorted(ranked, key=lambda i: i not in spans)[:limit]
         else:
             if dense is None or dense.max() < MIN_SEMANTIC:
                 return []
@@ -243,7 +278,7 @@ class Document:
                 hits[-1]["tables"] = self.tables[i]
             if i in spans:
                 hits[-1]["focus"] = spans[i]
-        return hits
+        return hits if grouped else pdf_rank.order(question, [hits])
 
 
 def save(doc, key=None):

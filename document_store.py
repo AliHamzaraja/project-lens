@@ -66,6 +66,14 @@ class Library:
         with self.database() as db:
             return self.row(db, key)["original"]
 
+    @staticmethod
+    def refresh_count(db, row, doc):
+        count = len(doc.chunks)
+        if row["chunks"] != count:
+            db.execute("UPDATE documents SET chunks=? WHERE document_id=?",
+                       (count, row["document_id"]))
+        return count
+
     def add(self, raw, name, build):
         if len(raw) > pdf_search.MAX_BYTES:
             raise HTTPException(413, "Choose a PDF under 10 MB.")
@@ -74,7 +82,7 @@ class Library:
             row = db.execute("SELECT * FROM documents WHERE digest=?", (digest,)).fetchone()
             doc = build(raw, row["name"] if row else name)
             if row:
-                result = self.info(row)
+                result = dict(self.info(row), chunks=self.refresh_count(db, row, doc))
             else:
                 key = "lib_" + token_urlsafe(24)
                 db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)",
@@ -95,6 +103,9 @@ class Library:
             with self.database() as db:
                 row = self.row(db, key)
             doc = build(row["original"], row["name"])
+            if row["chunks"] != len(doc.chunks):
+                with self.database() as db:
+                    self.refresh_count(db, row, doc)
             pdf_search.save(doc, key)
             return doc
 

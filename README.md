@@ -8,7 +8,7 @@ Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
-[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24-development)
+[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24) · [Retrieval benchmark](BENCHMARK.md)
 
 ## Quick start
 
@@ -53,27 +53,27 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.4-dev .
+docker build -t project-lens:v2.5-dev .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.4-dev
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.5-dev
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
 
-### Local document library (v2.4 development)
+### Local document library (v2.4)
 
 With Docker Desktop and Ollama running on your Mac, stop any other Project Lens server using the same data folder. Run these commands from the project root.
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.4-dev .
+docker build -t project-lens:v2.5-dev .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.4-dev
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.5-dev
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
@@ -105,6 +105,8 @@ CHROMA_DIR=./data/chroma EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python
 Upload a text PDF and look for **Embeddings saved locally**. Stop the server without removing the PDF. Restart with the same command, refresh the page and select the same file. **Saved embeddings reused** means Project Lens skipped PDF embedding. It still parses the PDF, rebuilds keyword search and embeds new questions. The demo notes are indexed separately at startup.
 
 ChromaDB stores vectors, page and chunk positions, and content fingerprints on disk. Treat this directory as private. The cache does not save the original PDF or passage text. The app checks file contents, passage fingerprints and the embedding model name before reuse. Keep the model version fixed or choose a fresh directory when replacing a model under the same name. The existing hybrid ranker still scores the vectors in memory.
+
+After a restart, the first search of a saved PDF rebuilds its index from the stored original. Chroma reuses the PDF vectors if all passage fingerprints match. Otherwise the app embeds that PDF again when embeddings are enabled. Library counts reflect the last successful build and may need a refresh in an open tab. Saved comparisons retain their original results. No re-upload or cache deletion is required for library PDFs.
 
 **Remove PDF** and **Replace PDF** discard the old file’s cached vectors for the active model when the last active copy is removed. Closing a tab, evicting a session or stopping the server leaves cached vectors on disk. To clear the entire cache, stop the app and remove only its dedicated cache directory. Omit `CHROMA_DIR` for temporary indexing. Without `EMBED_MODEL`, keyword search continues without writing vectors.
 
@@ -141,7 +143,18 @@ The [Millhaven evaluation](#millhaven-audit--v23) records the results from this 
 
 ## Evaluation results
 
-### Two reports and six yes/no questions · v2.4 development
+### v2.5 development benchmark
+
+The [hard suite](BENCHMARK.md#v25-development-results) uses four synthetic PDFs with overlapping facts. Both models received the same retrieved passages. The app checked citations and could retry or return a source excerpt.
+
+| Pipeline | Generated matches | Matching excerpts | Total out of 32 | Unsupported questions declined |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen 2.5 7B | 30 | 2 | 32 | 8/8 |
+| Llama 3.2 3B | 14 | 7 | 21 | 8/8 |
+
+These automated checks measure expected terms and source pages on cases used during development. A match can still contain a misleading claim. Performance on unseen PDFs remains unmeasured. See the [long-page experiment](CHUNKING.md) for a separate test of passage boundaries.
+
+### Two reports and six yes/no questions · v2.4
 
 Both models answered five of six questions. A manual review counted five fully correct responses for Qwen and three for Llama. Python verified the opening dates and formatted the corresponding answers. Both models declined one question about lending. See the [question-level review](EVALUATION.md#opening-dates-and-yesno-questions) for the rubric and limitations.
 
@@ -196,7 +209,7 @@ flowchart TD
     D -->|Saved comparisons and ratings| DB
 ```
 
-- **Page citations** · [PDF search](pdf_search.py) extracts text in 180-word windows with 30 words of overlap. Windows stay on one page so each passage can link back to its source.
+- **Page citations** · [PDF search](pdf_search.py) uses up to 180 words per passage with 30 words of overlap. By default it looks for sentence endings between words 140 and 180. Set `LENS_CHUNKS=fixed` before starting the server to reproduce the old behavior. See the [chunking benchmark](CHUNKING.md). Windows stay on one page so each passage can link back to its source.
 - **Hybrid retrieval** · TF-IDF measures keyword overlap. With EmbeddingGemma enabled, ordinary hybrid ranking uses 55% lexical and 45% embedding similarity. PDF search can expand general risk questions, prioritize matching financial rows and use a semantic fallback when keyword evidence is weak.
 - **Direct answers** · With generation enabled, [Ask](app.py) can return a matching table row or section excerpt directly. In the demo, Python calculates supported comparisons from [sample confusion matrices](demo_metrics.json). The interface labels these responses separately.
 - **Model checks** · Compare bypasses direct answers and supplies the same evidence to both models. The app checks citation numbers and, for supported financial patterns, checks for matching values or dates. A retry can select a quote from the PDF. For generated PDF responses, literal numbers and longer direct quotes are checked against the cited passages. This can reject valid conversions and still miss incorrect context. These checks cannot establish whether every claim follows from the cited text.

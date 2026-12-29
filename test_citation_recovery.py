@@ -37,3 +37,34 @@ class RecoveryTests(unittest.TestCase):
         q = "Was the replacement approved?"
         self.assertEqual(self.run_case(q, hits, [1])["mode"], "abstained")
         self.assertEqual(self.run_case(q, hits, [2])["mode"], "extractive")
+
+
+class ComparisonQuotesTests(unittest.TestCase):
+    def setUp(self):
+        self.q = "Compare October visits at both clinics."
+        self.hits = [passage("west", "West clinic logged 54 visits in October."),
+                     passage("east", "East clinic logged 86 visits in October.")]
+
+    def test_rejected_drafts_never_shown(self):
+        import benchmark
+        with patch.object(app, "ollama", return_value=reply("Visits were 999 [1] [2].")) as model:
+            result = app.generate(self.q, self.hits, "test")
+            self.assertEqual(model.call_count, 2)
+        self.assertEqual(result["mode"], "extractive")
+        self.assertNotIn("999", result["answer"])
+        self.assertIn("54 visits", result["answer"])
+        self.assertIn("86 visits", result["answer"])
+        def score():
+            return benchmark.audit(result, self.hits, ["54","86"], {"w","e"}, ["w","e"])
+        self.assertTrue(score()["excerpt_match"])
+        self.assertFalse(score()["expected_terms"])
+        result["answer"] = result["answer"].replace("West clinic", "Other clinic")
+        self.assertFalse(score()["excerpt_match"])
+
+    def test_incomplete_or_ambiguous(self):
+        recover = app.pdf_evidence.comparison_quotes
+        self.assertIsNone(recover(self.q, self.hits[:1]))
+        self.assertIsNone(recover(self.q.replace("October","May"), self.hits))
+        self.assertIsNone(recover(self.q.replace("visits","fees"), self.hits))
+        self.assertIsNone(recover(self.q, self.hits + [
+            passage("east", "East clinic logged 91 visits in October.")]))

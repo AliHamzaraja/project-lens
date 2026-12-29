@@ -1,0 +1,48 @@
+{
+  "pages": {
+    "North": [
+      "North depot opened on April 12. Ava Bell was interim director. Omar Wu became permanent director in July.",
+      "North depot recorded 310 deliveries in May and 395 deliveries in June. Cargo was tracked by barcode.",
+      "A cracked screen delayed the North booking portal by three days. The depot opened on schedule.",
+      "North volunteers received training on safety equipment. The training coordinator was Jan Lee."
+    ],
+    "South": [
+      "South depot opened on March 19. Mia Ray was interim director. Kai Fox became permanent director in August.",
+      "South depot recorded 260 deliveries in May and 280 deliveries in June. Cargo was tracked by radio.",
+      "Flooding delayed the South depot opening by six days. The booking portal launched on schedule.",
+      "South volunteers attended training on fire prevention. The training coordinator was Sam Day."
+    ],
+    "Coast": [
+      "Coast station recorded 19 wildlife sightings in April. Rangers counted seven otters.",
+      "Two cameras stopped recording after a battery failure. A spare battery was installed on Friday.",
+      "The grant committee deferred the proposed visitor shelter. Trail repairs were approved in June.",
+      "The ranger roster lists Ana Sun as weekend supervisor. The weekday supervisor is Hal Lim."
+    ]
+  },
+  "cases": [
+    ["North","Who was the permanent director?","North1",["Omar Wu"]],
+    ["South","How many deliveries were recorded in June?","South2",["280"]],
+    ["North","What delayed the booking portal?","North3",["cracked screen"]],
+    ["South","Who was the training coordinator?","South4",["Sam Day"]],
+    ["Coast","Who supervises weekends?","Coast4",["Ana Sun"]],
+    ["Coast","What caused the cameras to stop recording?","Coast2",["battery"]],
+    ["Coast","What did the grant committee defer?","Coast3",["visitor shelter"]],
+    ["Coast","How many otters did rangers count?","Coast1",["seven|7"]],
+    ["North South","Who became permanent director at South depot?","South1",["Kai Fox"]],
+    ["North South","How many deliveries did South record in May?","South2",["260"]],
+    ["North South","Who was the North training coordinator?","North4",["Jan Lee"]],
+    ["North South","Which depot tracked cargo by radio?","South2",["South"]],
+    ["North South","Which depot used a barcode to track cargo?","North2",["North"]],
+    ["North South","What delayed the South depot opening?","South3",["Flooding"]],
+    ["North South","Who was interim director at each depot in both reports?","North1 South1",["Ava Bell","Mia Ray"]],
+    ["North South","Compare June deliveries at both depots.","North2 South2",["395","280"]],
+    ["North South","What was delayed in each of the reports?","North3 South3",["portal","opening"]],
+    ["North South","Compare the training topics for volunteers.","North4 South4",["safety","fire"]],
+    ["Coast North South","Who was the weekend supervisor at Coast station?","Coast4",["Ana Sun"]],
+    ["Coast North South","Who was the interim director at North depot?","North1",["Ava Bell"]],
+    ["Coast","What was the annual payroll?","",[]],
+    ["North South","Which depot won a gold medal?","",[]],
+    ["North South","What is the combined electricity bill?","",[]],
+    ["Coast","What was the grant amount in dollars?","",[]]
+  ]
+}

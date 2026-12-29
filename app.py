@@ -11,6 +11,7 @@ import httpx
 import numpy as np
 import document_store
 import pdf_search
+import pdf_rank
 import pdf_evidence
 import pdf_group
 import pdf_math
@@ -398,6 +399,8 @@ def generate(question, hits, model=CHAT, automatic=False):
             return dict(mode="abstained", answer=UNKNOWN, reason="missing_document",
                         sources=hits, attempts=0)
         kind = pdf_evidence.intent(question)
+        if not kind and pdf_group.cross_document(question) and pdf_evidence.cause_comparison(question, hits):
+            kind = "cause"
         if kind and pdf_group.cross_document(question):
             selected = pdf_evidence.select(question, hits, model, ollama, kind)
             if selected:
@@ -435,8 +438,13 @@ def generate(question, hits, model=CHAT, automatic=False):
                        "does not establish a delay to the one asked about. Do not turn uncertainty "
                        "into a negative finding. Explain briefly and cite the passage.")
         delay = pdf_evidence.delay_evidence(question, hits)
+    eligible = pdf_evidence.count_sources(question, hits) if grouped and not focus else None
+    if eligible == {}:
+        return dict(mode="abstained", answer=UNKNOWN, sources=hits, attempts=0,
+                    reason="ambiguous_count")
     messages = [{"role":"system","content":system},
                 {"role":"user","content":f"Evidence:\n{context}\nQuestion: {question}"}]
+    appointment = None
     previous = None
     for attempt in (1, 2):
         result = ollama("chat", model=model, stream=False, options={"temperature": 0},
@@ -462,13 +470,49 @@ def generate(question, hits, model=CHAT, automatic=False):
                 failure = "table_mismatch"
             elif delay and pdf_evidence.delay_mismatch(delay, answer, refs):
                 failure = "delay_mismatch"
+        if eligible and not failure and pdf_evidence.count_mismatch(question, answer, refs, eligible):
+            failure = "count_stage_mismatch"
+        if grouped and not failure and pdf_evidence.document_conflict(answer, hits):
+            failure = "document_conflict"
         if grouped and not failure and pdf_group.cross_document(question):
             cited_docs = {hits[int(n)-1]["document_id"] for n in refs}
             if len(cited_docs) < max(2, len({h["document_id"] for h in hits})):
                 failure = "incomplete_comparison"
+        if appointment is not None:
+            if (failure or set(refs) != {str(appointment[0])}
+                    or appointment[1].casefold() not in answer.casefold()):
+                return dict(mode="abstained", reason=failure or "appointment_citation",
+                            answer=UNKNOWN, sources=hits, attempts=attempt, retry_reason=previous)
+        elif (attempt == 1 and not failure and not focus and "page" in hits[0]
+              and not pdf_group.cross_document(question)):
+            appointment = pdf_evidence.appointment_retry(question, hits, refs, answer)
+            if appointment is not None:
+                previous = "appointment_citation"
+                messages = [{"role": "system", "content": system +
+                             " A shortlist or candidacy does not prove an appointment. "
+                             "Check the exact role and organization. Cite only the appointment "
+                             "passage using its original ID. Return UNKNOWN if uncertain."},
+                            {"role": "user", "content":
+                             f"Evidence:\n{passages[appointment[0]-1]}\nQuestion: {question}"}]
+                continue
         if not failure:
             return dict(mode="generated", answer=answer, sources=hits, attempts=attempt,
                         retry_reason=previous)
+        if eligible:
+            if attempt == 2:
+                return dict(mode="abstained", reason=failure, answer=UNKNOWN,
+                            retry_reason=previous, sources=hits, attempts=attempt)
+            previous = failure
+            # Preserve the original passage IDs for the UI, history and CSV.
+            filtered = "\n".join(
+                f"[{i}] PDF {json.dumps(hits[i-1]['filename'])}: {pdf_references(text)}"
+                for i, text in eligible.items())
+            messages = [{"role": "system", "content": system +
+                         " Check the reporting stage and the requested quantity. "
+                         "Name only the matching document and cite its original bracketed ID. "
+                         "If the metric or period differs, return UNKNOWN."},
+                        {"role": "user", "content": f"Evidence:\n{filtered}\nQuestion: {question}"}]
+            continue
         if delay and (failure == "delay_mismatch" or previous == "delay_mismatch"):
             if attempt == 2:
                 return dict(mode="abstained", reason=failure, answer=UNKNOWN, attempts=2,
@@ -481,6 +525,11 @@ def generate(question, hits, model=CHAT, automatic=False):
         if not grouped:
             break
         if attempt == 2:
+            if failure == "unsupported_number_or_quote" and pdf_group.cross_document(question):
+                excerpt = pdf_evidence.comparison_quotes(question, hits)
+                if excerpt:
+                    return dict(mode="extractive", answer=excerpt, reason="recovered_excerpt",
+                                attempts=attempt, retry_reason=previous, sources=hits)
             if failure == "missing_citation" and not focus:
                 try:
                     excerpt = pdf_evidence.recover(question, hits, model, ollama,
@@ -495,6 +544,15 @@ def generate(question, hits, model=CHAT, automatic=False):
             return dict(mode="abstained", answer=UNKNOWN, reason=failure,
                         retry_reason=previous, sources=hits, attempts=attempt)
         previous = failure
+        if failure == "document_conflict":
+            messages[0]["content"] += (
+                " A document name disagreed with its citation. Check each file separately."
+                " Use one sentence per file and cite only that file in its sentence.")
+        if failure == "unsupported_number_or_quote":
+            messages[0]["content"] += (
+                " A number or quote failed verification. Report only the requested values "
+                "exactly as printed, one sentence per file with its own source ID. "
+                "Do not calculate differences, totals or percentages. Avoid quotation marks.")
         messages[0]["content"] += (
             " Rewrite from the evidence. Use the exact form: statement [1]. "
             "Choose the correct passage ID for each statement. For a question about "
@@ -538,7 +596,8 @@ def generate(question, hits, model=CHAT, automatic=False):
                 quote = " ".join(quote.split())
                 match = (re.search(r"(?<!\w)" + re.escape(quote) + r"(?!\w)", choices[key])
                          if 2 <= len(quote) <= 300 and not re.search(r"\[\d+\]", quote) else None)
-                if (match and covers_roles(question, quote, quote)
+                if (match and pdf_evidence.relevant_excerpt(question, quote)
+                        and covers_roles(question, quote, quote)
                         and (not focus or (key == "1" and matches_focus(quote, focus)))):
                     return dict(mode="extractive", reason="verified_quote", attempts=2, retry_reason=failure, sources=hits,
                                 answer=f'PDF excerpt [{key}] (page {page}) — “{match.group()}”')
@@ -584,7 +643,7 @@ class PdfGroup:
         groups = []
         vector = embed([question]) if DENSE else None
         for key in self.keys:
-            passages = active_pdf(key).search(question, vector, pdf_group.expansion(question))
+            passages = active_pdf(key).search(question, vector, pdf_group.expansion(question), grouped=True)
             if not passages:
                 self.missing.append(self.labels[key])
                 continue
@@ -592,7 +651,7 @@ class PdfGroup:
                 hit.update(document_id=key, filename=self.labels[key],
                            title=f"{self.labels[key]} · Page {hit['page']}")
             groups.append(passages)
-        ranked = [group[i] for i in range(3) for group in groups if i < len(group)]
+        ranked = pdf_rank.order(question, groups)
         hits = pdf_group.rank(question, ranked[:max(6, len(groups))])
         if self.missing and pdf_group.cross_document(question):
             for hit in hits:
@@ -762,6 +821,11 @@ def run_model(question, hits, model, automatic=False):
         row.pop("sources")
         if row["mode"] == "abstained":
             row["answer"] = {
+                "document_conflict": "The answer named a different document than its citation.",
+                "appointment_citation": "I could not verify the permanent appointment from the cited passage.",
+                "ambiguous_count": "I could not identify a unique report for that figure and reporting stage.",
+                "count_stage_mismatch": "The citation did not support the requested version of the figure.",
+                "unclear_cause": "I could not verify a cause for every document.",
                 "invalid_selection": "The selected excerpt could not be verified.",
                 "missing_citation": "The model did not supply a passage citation.",
                 "delay_mismatch": "The model could not verify which activity was delayed.",
@@ -824,7 +888,9 @@ def compare(query: Comparison):
                 arithmetic_citation=policy if calculation else "not_applicable",
                 calculation=calculation, question=question, source=doc.name if doc else "Project notes",
                 sources=hits, results=rows, retrieval_seconds=retrieval,
-                retrieval="Hybrid · " + DENSE if DENSE else "TF-IDF",
+                retrieval=("Hybrid · " + DENSE if DENSE else "TF-IDF") + (
+                    " · cross-encoder" if doc and pdf_rank.MODE == "cross" else
+                    " · coverage" if grouped and pdf_rank.MODE == "coverage" else ""),
                 seconds=round(perf_counter() - start, 3))
     if grouped:
         result["missing"] = doc.missing
