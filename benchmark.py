@@ -4,10 +4,37 @@ import json
 import os
 import re
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
+from time import perf_counter
 from unittest.mock import patch
 
 CASES = Path(__file__).with_name("benchmark_cases.json")
+
+
+SUITES = {"original": CASES, "hard": CASES.with_name("benchmark_hard.json")}
+
+
+def load_suite(suite):
+    data = json.loads(SUITES[suite].read_text())
+    pages = {name + str(i): name for name, texts in data["pages"].items()
+             for i in range(1, len(texts) + 1)}
+    seen = set()
+    for selection, question, targets, expected in data["cases"]:
+        names, gold = selection.split(), targets.split()
+        if (not names or not set(names) <= data["pages"].keys()
+                or any(pages.get(label) not in names for label in gold)
+                or len(set(gold)) != len(gold) or bool(gold) != bool(expected)
+                or (selection, question) in seen):
+            raise ValueError(f"Invalid case: {question}")
+        seen.add((selection, question))
+        if len(gold) > 1 and len(expected) != len(gold):
+            raise ValueError("Supply one answer pattern per page in target order")
+        for label, pattern in zip(gold, expected):
+            name = pages[label]
+            page = data["pages"][name][int(label[len(name):])-1]
+            if not re.search(r"\b(?:" + pattern + r")\b", page, re.I):
+                raise ValueError(f"Answer pattern missing from {label} for {question}")
+    return data
 
 
 def metrics(ranked, gold, k):
@@ -17,14 +44,48 @@ def metrics(ranked, gold, k):
             "rr": next((1 / i for i, page in enumerate(top, 1) if page in gold), 0)}
 
 
-def audit(result, hits, expected, gold, labels):
+def attribution(answer, targets, patterns, labels):
+    """Each required page has one expected pattern in target order, independent of hit order."""
+    if len(targets) < 2:
+        return "single"
+    if len(targets) != len(patterns):
+        return "review"
+    names = [re.sub(r"\d+$", "", page) for page in targets]
+    if len(set(names)) != len(names):
+        return "review"
+    seen = set()
+    for clause in re.split(r"\n+|(?<=[.!?;])\s+|,?\s+(?:while|whereas|and)\s+", answer, flags=re.I):
+        owners = [i for i, name in enumerate(names)
+                  if re.search(r"\b" + re.escape(name) + r"\b", clause, re.I)]
+        if len(owners) != 1:
+            continue
+        i = owners[0]
+        local = [int(n) for group in re.findall(r"\[([0-9, ]+)\]", clause)
+                 for n in re.findall(r"\d+", group)]
+        text = re.sub(r"\[[0-9, ]+\]", "", clause)
+        found = {j for j, pattern in enumerate(patterns)
+                 if re.search(r"\b(?:" + pattern + r")\b", text, re.I)}
+        if found and re.search(r"\b(?:ruled out|rejected|denied|not|never)\b", text, re.I):
+            return "review"
+        if found and i not in found:
+            return "fact_conflict"
+        if found == {i}:
+            local_pages = {labels[n-1] for n in local if 1 <= n <= len(labels)}
+            if local and targets[i] not in local_pages:
+                return "citation_conflict"
+            if local_pages - set(targets):
+                return "review"
+            seen.add(i)
+    return "matched" if len(seen) == len(targets) else "review"
+
+
+def audit(result, hits, expected, gold, labels, targets=None):
     import app
     answer = result["answer"]
     refs = [int(n) for group in re.findall(r"\[([0-9, ]+)\]", answer)
             for n in re.findall(r"\d+", group)]
     valid = bool(refs) and all(1 <= n <= len(hits) for n in refs)
     cited = {labels[n-1] for n in refs} if valid else set()
-    texts = [hits[n-1]["text"] for n in refs] if valid else []
     generated = result["mode"] == "generated"
     # Match only excerpt content, never the page number or source label.
     plain = re.sub(r"\[[0-9, ]+\]", "", answer)
@@ -36,7 +97,7 @@ def audit(result, hits, expected, gold, labels):
             plain = found[3]
             excerpt = (int(found[2]) == hit["page"] and
                        re.search(r"(?<!\w)" + re.escape(plain) + r"(?!\w)", hit["text"]) is not None)
-        elif valid and result.get("reason") == "recovered_excerpt":
+        elif valid and result.get("reason") in {"recovered_excerpt", "cause_excerpts"}:
             lines = answer.split("\n\n")
             parts = []
             for line, ref in zip(lines, refs):
@@ -53,11 +114,30 @@ def audit(result, hits, expected, gold, labels):
             plain = " ".join(parts)
     match = bool(expected) and all(re.search(r"\b(?:" + pattern + r")\b", plain, re.I)
                                    for pattern in expected)
+    association = (attribution(answer, targets, expected, labels)
+                   if targets and match and (generated or excerpt) else "unchecked")
+    linked = association in {"matched", "single", "unchecked"}
+    if not gold:
+        status = "unsupported"
+    elif not refs:
+        status = "uncited"
+    elif not valid:
+        status = "invalid"
+    elif not gold <= cited:
+        status = "missing"
+    else:
+        status = "extra" if cited - gold else "exact"
+    # Extra pages cannot supply missing numbers or quotes for a required page.
+    required_texts = [h["text"] for h, label in zip(hits, labels) if label in gold]
+    supported = bool(gold and generated and gold <= cited and
+                     app.supported_details(answer, required_texts))
     return dict(mode=result["mode"], answer=answer,
+                attribution=association, citation_status=status,
+                extra_pages=sorted(cited - gold) if gold else [],
+                supported_with_extra=bool(status == "extra" and supported and match and linked),
                 expected_terms=bool(gold and generated and match),
-                citation_check=bool(gold and generated and gold == cited and
-                                    app.supported_details(answer, texts)),
-                excerpt_match=bool(gold and excerpt and match and gold == cited),
+                citation_check=bool(supported and gold == cited and linked),
+                excerpt_match=bool(gold and excerpt and match and gold == cited and linked),
                 reason=result.get("reason"), retry_reason=result.get("retry_reason"),
                 attempts=result.get("attempts"), declined=result["mode"] == "abstained")
 
@@ -65,7 +145,7 @@ def audit(result, hits, expected, gold, labels):
 def rescore(report):
     """Replay this suite's single-passage pages without running a model."""
     from pdf_search import split_page
-    data = json.loads(CASES.read_text())
+    data = load_suite(report["config"].get("suite", "original"))
     lookup = {name + str(i): dict(page=i, text=text, filename=name + ".pdf")
               for name, pages in data["pages"].items() for i, text in enumerate(pages, 1)}
     if any(list(split_page(h["text"])) != [h["text"]] for h in lookup.values()):
@@ -79,16 +159,16 @@ def rescore(report):
         labels = row["ranked"]
         hits = [lookup[label] for label in labels]
         for model in models:
-            row[model] = audit(row[model], hits, expected, set(row["gold"]), labels)
+            row[model] = audit(row[model], hits, expected, set(row["gold"]), labels, targets.split())
     updated = summarize(report["rows"], models, report["config"]["k"])
     updated["config"] = report["config"]
     return updated
 
 
-def run(k, models, reverse=False):
+def run(k, models, reverse=False, suite="original"):
     import app
     from test_pdf import fixture
-    data = json.loads(CASES.read_text())
+    data = load_suite(suite)
     docs = {name: app.build_pdf(fixture(*pages), name + ".pdf")
             for name, pages in data["pages"].items()}
     rows = []
@@ -102,15 +182,18 @@ def run(k, models, reverse=False):
                 names.reverse()
             gold = set(targets.split())
             doc = docs[names[0]] if len(names) == 1 else app.PdfGroup("~".join(names))
+            start = perf_counter()
             hits = doc.search(question)
+            elapsed = (perf_counter() - start) * 1000
             labels = [h.get("document_id", names[0]) + str(h["page"]) for h in hits]
             ranked = list(dict.fromkeys(labels))
-            row = dict(selection=" ".join(names), question=question, gold=sorted(gold), ranked=ranked)
+            row = dict(selection=" ".join(names), question=question, gold=sorted(gold), ranked=ranked,
+                       search_ms=round(elapsed, 3))
             if gold:
                 row.update(metrics(ranked, gold, k))
             for model in models:
                 result = app.generate(question, hits, model) if hits else dict(mode="skipped", answer="")
-                row[model] = audit(result, hits, expected, gold, labels)
+                row[model] = audit(result, hits, expected, gold, labels, targets.split())
             rows.append(row)
     return summarize(rows, models, k)
 
@@ -122,6 +205,11 @@ def summarize(rows, models, k):
                for key, field in [("Recall","recall"), ("Precision","precision"), ("MRR","rr")]}
     summary.update(answerable=len(positive), unsupported=len(negative),
                    no_hits_on_unsupported=sum(not r["ranked"] for r in negative))
+    summary["relevant_first"] = sum(bool(r["ranked"] and r["ranked"][0] in r["gold"])
+                                    for r in positive)
+    summary[f"all_pages@{k}"] = sum(set(r["gold"]) <= set(r["ranked"][:k]) for r in positive)
+    if all("search_ms" in row for row in rows):
+        summary["median_search_ms"] = round(median(row["search_ms"] for row in rows), 3)
     for model in models:
         summary[model] = {key: sum(r[model][key] for r in positive)
                           for key in ("expected_terms", "citation_check")}
@@ -130,6 +218,10 @@ def summarize(rows, models, k):
                                        for r in positive)
         scores["excerpt_matches"] = sum(r[model]["excerpt_match"] for r in positive)
         scores["combined_matches"] = scores["generated_both"] + scores["excerpt_matches"]
+        scores["extra_citation_matches"] = sum(r[model]["supported_with_extra"] for r in positive)
+        scores["attribution_conflicts"] = sum(r[model]["attribution"].endswith("_conflict")
+                                              for r in positive)
+        scores["attribution_review"] = sum(r[model]["attribution"] == "review" for r in positive)
         scores["answerable_abstentions"] = sum(r[model]["declined"] for r in positive)
         scores["unsupported_skips"] = sum(r[model]["mode"] == "skipped" for r in negative)
         summary[model]["unsupported_skipped_or_declined"] = sum(
@@ -139,6 +231,7 @@ def summarize(rows, models, k):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=SUITES, default="original")
     parser.add_argument("--k", type=int, choices=range(1, 7), default=3)
     parser.add_argument("--models", action="store_true", help="Run both Ollama models")
     parser.add_argument("--reverse", action="store_true", help="Reverse PDF order to check rank bias")
@@ -153,11 +246,11 @@ if __name__ == "__main__":
         os.environ.pop("EMBED_MODEL", None)
         report = rescore(json.loads(args.rescore.read_text()))
     else:
-        report = run(args.k, ["qwen2.5:7b", "llama3.2:3b"] if args.models else [], args.reverse)
+        report = run(args.k, ["qwen2.5:7b", "llama3.2:3b"] if args.models else [], args.reverse, args.suite)
         report["config"] = {key: os.getenv(key) for key in
                             ("EMBED_MODEL", "LENS_RANK", "LENS_CHUNKS", "RERANK_MODEL")}
-        report["config"].update(k=args.k, reverse=args.reverse, LENS_RANK=os.getenv("LENS_RANK", "coverage"),
-                                LENS_CHUNKS=os.getenv("LENS_CHUNKS", "fixed"))
+        report["config"].update(suite=args.suite, k=args.k, reverse=args.reverse, LENS_RANK=os.getenv("LENS_RANK", "coverage"),
+                                LENS_CHUNKS=os.getenv("LENS_CHUNKS", "sentence"))
     print(json.dumps(report["summary"], indent=2))
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")

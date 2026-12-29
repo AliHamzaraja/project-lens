@@ -18,13 +18,21 @@ _cache = {}
 _lock = Lock()
 
 
-def split_page(text):
+def chunk_mode():
+    mode = os.getenv("LENS_CHUNKS", "sentence")
+    if mode not in ("fixed", "sentence"):
+        raise ValueError("LENS_CHUNKS must be fixed or sentence")
+    return mode
+
+
+def split_page(text, mode=None):
     """Keep page boundaries intact, with 30 words of context across windows."""
+    mode = mode or chunk_mode()
     words = text.split()
     start = 0
     while start < len(words):
         end = min(start + 180, len(words))
-        if end < len(words) and os.getenv("LENS_CHUNKS") == "sentence":
+        if end < len(words) and mode == "sentence":
             end = next((i for i in range(end, start + 139, -1)
                         if words[i-1].endswith((".", "!", "?"))), end)
         yield " ".join(words[start:end])
@@ -33,18 +41,26 @@ def split_page(text):
         start = end - 30
 
 
+def _append_chunks(chunks, number, text, mode):
+    for chunk in split_page(text, mode):
+        if len(chunks) >= 500 or len(chunk) > 12000:
+            raise HTTPException(413, "Too much text. Try a shorter document.")
+        chunks.append((number, chunk))
+
+
 def extract(raw, page_lines=None, tables=None):
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Choose a PDF under 10 MB.")
     if not raw.startswith(b"%PDF-"):
         raise HTTPException(422, "Choose a valid PDF file.")
+    mode = chunk_mode()
     try:
         reader = PdfReader(BytesIO(raw))
         if reader.is_encrypted:
             raise HTTPException(422, "Use an unencrypted PDF.")
         if len(reader.pages) > 100:
             raise HTTPException(413, "Choose a PDF of at most 100 pages.")
-        chunks, skipped = [], []
+        chunks, skipped, texts = [], [], []
         for number, page in enumerate(reader.pages, 1):
             text, grids = pdf_tables.read_page(page)
             if tables is not None and grids:
@@ -53,10 +69,20 @@ def extract(raw, page_lines=None, tables=None):
                 page_lines[number] = [line.strip() for line in text.splitlines() if line.strip()]
             if not text.strip():
                 skipped.append(number)
-            for chunk in split_page(text):
-                if len(chunks) >= 500 or len(chunk) > 12000:
-                    raise HTTPException(413, "Too much text. Try a shorter document.")
-                chunks.append((number, chunk))
+            # A previously accepted PDF may exceed the limits after reflow.
+            # Retry the whole document with fixed windows, without reparsing.
+            if mode == "sentence":
+                texts.append(text)
+            try:
+                _append_chunks(chunks, number, text, mode)
+            except HTTPException as exc:
+                if mode == "fixed" or exc.status_code != 413:
+                    raise
+                mode = "fixed"
+                chunks.clear()
+                for n, earlier in enumerate(texts, 1):
+                    _append_chunks(chunks, n, earlier, mode)
+                texts.clear()
         if not chunks:
             raise HTTPException(422, "No readable text. Run OCR on scanned pages first.")
         return len(reader.pages), skipped, chunks
