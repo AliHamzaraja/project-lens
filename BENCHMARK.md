@@ -11,14 +11,16 @@ EMBED_MODEL=embeddinggemma LENS_RANK=coverage LENS_CHUNKS=sentence python benchm
 python benchmark.py --rescore /tmp/lens-v25-hard.json
 ```
 
-The recorded run used four synthetic reports and 40 questions. The top three distinct pages included every required page for all 32 answerable questions. A relevant page ranked first on 23 of 32. Recall@3 was 1.0000, MRR@3 was 0.8542 and Precision@3 was 0.4167. The 40 required pages across 96 slots set a precision ceiling of 0.4167 on these cases. Median search time was 17.785 ms, excluding indexing and generation.
+The RC4 run used four synthetic reports and 40 questions. The top three distinct pages included every required page for all 32 answerable questions. A relevant page ranked first on 23 of 32. Recall@3 was 1.0000, MRR@3 was 0.8542 and Precision@3 was 0.4167. The 40 required pages across 96 slots set a precision ceiling of 0.4167 on these cases. Median search time was 18.111 ms, excluding indexing and generation.
 
 | Pipeline | Generated matches | Exact excerpt matches | Combined | Answerable abstentions |
 | --- | ---: | ---: | ---: | ---: |
 | Qwen 2.5 7B | 30 | 2 | 32/32 | 0 |
-| Llama 3.2 3B | 14 | 7 | 21/32 | 4 |
+| Llama 3.2 3B | 15 | 7 | 22/32 | 3 |
 
-Both pipelines declined all eight unsupported questions after retrieval returned passages. None were skipped before generation. One Llama comparison still needed attribution review.
+Both pipelines declined all eight unsupported questions after retrieval returned passages. None were skipped before generation. Manual review confirmed that Llama assigned both names to both reports on Q27. Harbor appointed Priya Das and River appointed Nora Silva. This response failed the citation check. On Q3, Llama quoted the original count of 940 instead of the corrected count of 872.
+
+The preceding development run recorded 32 combined matches for Qwen and 21 for Llama. The one additional Llama match in RC4 is a single-run observation.
 
 ### Changes observed across runs
 
@@ -174,3 +176,117 @@ retried answer keeps the shared name and cites only that passage.
 The retry is limited to recognizable two-word capitalized names and
 explicit appointment language. It cannot establish role identity in
 all documents. Inspect the passages for ambiguous roles and names.
+
+## First fresh-document check before follow-up changes
+
+Juniper and Kestrel were two new synthetic reports. The review required complete
+answers with supporting pages on 13 answerable questions. Qwen passed 11,
+gave one wrong answer and had one pre-generation block. Llama passed five,
+gave one partial and one wrong answer, abstained five times and had one
+pre-generation block. Both declined all three unsupported questions.
+The original export contains final responses only. These reports became
+development examples once the issues informed changes.
+
+The first count question with a follow-up mixed an original value in one
+report with a signed figure in another. The follow-up now retains the full
+matching passage during retries. The cause selector also handles additional
+verbs such as “triggered”. This is a heuristic and can miss indirect language.
+
+### Inspect fresh attempts against exported passages
+
+With local Ollama running on port 11434, use a trusted PDF comparison CSV.
+
+```bash
+python replay_comparison.py /path/to/export.csv --trace --output /tmp/lens-replay.json
+```
+
+Use a fresh path each time. This standalone script calls the two supported
+models as listed in the CSV, one row at a time. It reuses the exported
+passages without searching, opening the library or changing saved ratings.
+Timings exclude retrieval and do not reproduce concurrent UI timings.
+The optional trace records new raw chat replies for retries and declines.
+Past rejected replies cannot be recovered. Outputs may contain private
+questions and document excerpts. Keep them out of version control.
+
+### First generation replay on the same passages
+
+Both pipelines selected the correct alarm causes as cited excerpts. Qwen
+declined the compound intake question after a retry instead of assigning
+the count to the wrong archive. Its retry included both supported figures,
+but the check required only the number in the question. Llama copied PDF
+headers into its comparison, repeated an uncited verbatim sentence about
+quarantine and cited the wrong pages for two teaching-kit questions.
+
+The follow-up validation checks original and final numbers in separate
+sentences against one cited passage. It can add a matching document label
+to the answer. Verified prompt headers are normalized before numeric checks.
+After two missing citations the app can show a unique verbatim sentence as
+an excerpt. A matching source does not guarantee relevance. Report new live
+scores separately from checks that reuse captured replies.
+
+### Second generation replay and remaining limitations
+
+The same 16 questions and exported passages were used throughout. The first
+run used new synthetic reports. After that run, the cases informed the fixes,
+so the replays measure regression behavior on known examples. They reuse
+retrieved text and do not retest PDF ingestion or retrieval.
+
+| Run | Qwen fully supported | Llama fully supported | Safe declines per model |
+| --- | ---: | ---: | ---: |
+| Original comparison | 11/13 | 5/13 | 3/3 |
+| First replay | 12/13 | 6/13 | 3/3 |
+| Second replay | 13/13 | 8/13 | 3/3 |
+
+A full pass required all requested facts, correct supporting pages and no
+unsupported additions. The second replay included 12 generated passes and
+one excerpt for Qwen, and six generated passes and two excerpts for Llama.
+The three unsupported questions were evaluated separately.
+
+- Qwen Q2 now attributes the initial count to Kestrel. The app supplied the
+  document label after a retry. The model supplied the intake figures.
+- Llama Q3 supported both totals on retry. Q11 recovered the quarantine
+  statement as an exact excerpt. The other 29 final responses were unchanged.
+- Llama Q2, Q12 and Q13 ended in abstentions. Q2 added a computed difference
+  absent from the passage. Q12 and Q13 cited the wrong pages. Q6 assigned
+  the acting role to both sites, and Q8 added an unsupported explanation
+  about a missed deadline. Q8 was partial and counted as a miss.
+
+For future evaluations, freeze the configuration before selecting new
+documents and retain the first run separately from any subsequent tuning.
+
+### Evidence checks before release
+
+A seven-question, two-PDF comparison exposed three failures across 14 rows.
+One answer assigned an interim role to the permanent appointee, one recovered
+excerpt covered only one organization, and one explanation cited the event
+page instead of the reason. Both models declined the unsupported salary question.
+
+The new checks target explicit paired who questions with distinct file labels,
+explicit prior-role statements, and overlapping explanation phrases on another
+page of the same document. They can miss paraphrases or flag legitimate wording.
+A flag triggers verification or abstention. It does not establish factual accuracy.
+Replay the exported CSV with replay_comparison.py and inspect corrected answers,
+abstentions and citations separately before drawing conclusions about accuracy.
+
+### RC4 explanation recovery
+
+The seven-question Docker comparison exposed a failure where a model gave the
+reason for a decision but cited the event summary, then cited a different
+document on retry. RC4 can return a short verbatim excerpt after two mismatches.
+It looks for a unique passage on a different page of the original document,
+event words from the question, and a shared five-word phrase from both replies.
+It accepts a direct cause or an adjacent attributed explanation. This English
+heuristic can miss paraphrases and cannot prove that two claims mean the same thing.
+Count recovered excerpts separately from generated answers. A replay of saved
+replies tests validation only. Use fresh model runs to measure end-to-end results.
+
+### RC4 replay results
+
+The seven-question replay reused the original retrieved passages for two reports.
+Manual review found six supported responses per pipeline and one appropriate
+refusal per pipeline. Qwen generated all six answers. Llama generated four and
+the app returned two exact excerpts. The RC4 replay changed one of the 14
+outputs from RC3. The app recovered the explanation from page 2 of the relevant
+report after two citation mismatches. The other 13 outputs stayed the same.
+This exercise tested cases used to develop the checks. It did not evaluate
+retrieval on new documents.
