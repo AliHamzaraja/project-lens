@@ -444,12 +444,18 @@ def generate(question, hits, model=CHAT, automatic=False):
                     reason="ambiguous_count")
     messages = [{"role":"system","content":system},
                 {"role":"user","content":f"Evidence:\n{context}\nQuestion: {question}"}]
+    targets = pdf_evidence.named_pair(question, hits) if grouped else set()
+    retry_sources = None
+    first_reason = None
+    pairs = pdf_evidence.paired_roles(question, hits, targets)
     appointment = None
     previous = None
     for attempt in (1, 2):
         result = ollama("chat", model=model, stream=False, options={"temperature": 0},
                         messages=messages)
         answer = result["message"]["content"].strip()
+        if grouped:
+            answer = pdf_evidence.normalize_headers(answer, hits)
         if not focus and (not answer or answer.upper().startswith("UNKNOWN")):
             return dict(mode="abstained", answer=UNKNOWN, reason="model_abstained", sources=hits, attempts=attempt, retry_reason=previous)
         answer = re.sub(r"\[(\d+(?:\s*,\s*\d+)+)\]",
@@ -460,6 +466,8 @@ def generate(question, hits, model=CHAT, automatic=False):
             failure = "missing_citation"
         elif any(n not in {str(i) for i in range(1, len(hits)+1)} for n in refs):
             failure = "invalid_source_id"
+        elif retry_sources is not None and not set(refs) <= retry_sources:
+            failure = "reason_citation_mismatch"
         elif "page" in hits[0]:
             cited = [hits[int(n)-1]["text"] for n in refs]
             if not supported_details(answer, cited):
@@ -474,10 +482,51 @@ def generate(question, hits, model=CHAT, automatic=False):
             failure = "count_stage_mismatch"
         if grouped and not failure and pdf_evidence.document_conflict(answer, hits):
             failure = "document_conflict"
+        if grouped and not failure and not focus:
+            failure = pdf_evidence.claim_issue(question, answer, hits, refs)
+            if targets and not targets <= {hits[int(n)-1]["document_id"] for n in refs}:
+                failure = "incomplete_comparison"
+        if pairs and not failure and not pdf_evidence.paired_support(answer, pairs):
+            failure = "incomplete_comparison"
+        if pairs and failure in ("missing_citation", "invalid_source_id", "incomplete_comparison"):
+            if attempt == 2:
+                quotes = "\n\n".join(f'“{quote}” [{n}]' for n, _, quote in pairs)
+                return dict(mode="extractive", answer=quotes, reason="recovered_excerpt",
+                            attempts=attempt, retry_reason=previous, sources=hits)
+            previous = failure
+            messages[0]["content"] += (
+                " Check each person's exact role. Write one sentence per file with its own"
+                " bracketed passage ID before the period. Omit later appointments.")
+            continue
         if grouped and not failure and pdf_group.cross_document(question):
             cited_docs = {hits[int(n)-1]["document_id"] for n in refs}
             if len(cited_docs) < max(2, len({h["document_id"] for h in hits})):
                 failure = "incomplete_comparison"
+        if failure in ("role_history_conflict", "reason_citation_mismatch") or previous in (
+                "role_history_conflict", "reason_citation_mismatch") and failure:
+            if attempt == 2:
+                if (first_reason and failure == "reason_citation_mismatch"
+                        and not pdf_group.cross_document(question)):
+                    quote = pdf_evidence.reason_excerpt(
+                        question, hits, first_reason[0], (first_reason[1], answer))
+                    if quote:
+                        return dict(mode="extractive", answer=quote, reason="recovered_excerpt",
+                                    attempts=attempt, retry_reason=previous, sources=hits)
+                return dict(mode="abstained", answer=UNKNOWN, reason=failure, sources=hits,
+                            attempts=attempt, retry_reason=previous)
+            previous = failure
+            if failure == "reason_citation_mismatch":
+                first_reason = (refs[0], answer)
+                doc = hits[int(refs[0])-1]["document_id"]
+                retry_sources = {str(i) for i, h in enumerate(hits, 1)
+                                 if h["document_id"] == doc and str(i) not in refs}
+                alternatives = [p for i, p in enumerate(passages, 1) if str(i) in retry_sources]
+                messages[1]["content"] = "Evidence:\n" + "\n".join(alternatives) + "\nQuestion: " + question
+            messages[0]["content"] += (
+                " Give only the requested appointee and citation. Omit previous role history."
+                if failure == "role_history_conflict" else
+                " Cite the passage stating the reason, not just the event. Return UNKNOWN if uncertain.")
+            continue
         if appointment is not None:
             if (failure or set(refs) != {str(appointment[0])}
                     or appointment[1].casefold() not in answer.casefold()):
@@ -496,6 +545,10 @@ def generate(question, hits, model=CHAT, automatic=False):
                              f"Evidence:\n{passages[appointment[0]-1]}\nQuestion: {question}"}]
                 continue
         if not failure:
+            if eligible and pdf_evidence.count_clause(question) != question:
+                label = re.sub(r"(?i)\.pdf$", "", hits[int(refs[0])-1]["filename"]).replace("_", " ")
+                if label.casefold() not in answer.casefold() and re.fullmatch(r"[A-Za-z ]{2,80}", label):
+                    answer = f"{label} — {answer}"
             return dict(mode="generated", answer=answer, sources=hits, attempts=attempt,
                         retry_reason=previous)
         if eligible:
@@ -507,10 +560,13 @@ def generate(question, hits, model=CHAT, automatic=False):
             filtered = "\n".join(
                 f"[{i}] PDF {json.dumps(hits[i-1]['filename'])}: {pdf_references(text)}"
                 for i, text in eligible.items())
+            task = ("Name the document and answer the follow-up from the same evidence. "
+                    "Keep the original and final quantities distinct. "
+                    if pdf_evidence.count_clause(question) != question else
+                    "Name only the matching document. ")
             messages = [{"role": "system", "content": system +
-                         " Check the reporting stage and the requested quantity. "
-                         "Name only the matching document and cite its original bracketed ID. "
-                         "If the metric or period differs, return UNKNOWN."},
+                         " Check the reporting stage and the requested quantity. " + task +
+                         "Cite the original bracketed ID. If unsupported, return UNKNOWN."},
                         {"role": "user", "content": f"Evidence:\n{filtered}\nQuestion: {question}"}]
             continue
         if delay and (failure == "delay_mismatch" or previous == "delay_mismatch"):
@@ -531,9 +587,14 @@ def generate(question, hits, model=CHAT, automatic=False):
                     return dict(mode="extractive", answer=excerpt, reason="recovered_excerpt",
                                 attempts=attempt, retry_reason=previous, sources=hits)
             if failure == "missing_citation" and not focus:
+                if not targets and not pdf_group.cross_document(question) and previous == "missing_citation":
+                    quote = pdf_evidence.exact_uncited(question, answer, hits)
+                    if quote:
+                        return dict(mode="extractive", answer=quote, reason="recovered_excerpt",
+                                    attempts=attempt, retry_reason=previous, sources=hits)
                 try:
                     excerpt = pdf_evidence.recover(question, hits, model, ollama,
-                                                   pdf_group.cross_document(question))
+                                                   pdf_group.cross_document(question), targets)
                 except (httpx.HTTPError, ValueError, KeyError, TypeError):
                     excerpt = None
                 if excerpt and covers_roles(question, excerpt, excerpt):
@@ -550,7 +611,9 @@ def generate(question, hits, model=CHAT, automatic=False):
                 " Use one sentence per file and cite only that file in its sentence.")
         if failure == "unsupported_number_or_quote":
             messages[0]["content"] += (
-                " A number or quote failed verification. Report only the requested values "
+                " Check the passage ID against its body. Never copy PDF headers, filenames in "
+                "quotes or page numbers into the answer. A number or quote failed verification. "
+                "Report only the requested values "
                 "exactly as printed, one sentence per file with its own source ID. "
                 "Do not calculate differences, totals or percentages. Avoid quotation marks.")
         messages[0]["content"] += (

@@ -150,9 +150,11 @@ The [hard suite](BENCHMARK.md#v25-development-results) uses four synthetic PDFs 
 | Pipeline | Generated matches | Matching excerpts | Total out of 32 | Unsupported questions declined |
 | --- | ---: | ---: | ---: | ---: |
 | Qwen 2.5 7B | 30 | 2 | 32 | 8/8 |
-| Llama 3.2 3B | 14 | 7 | 21 | 8/8 |
+| Llama 3.2 3B | 15 | 7 | 22 | 8/8 |
 
-These automated checks measure expected terms and source pages on cases used during development. A match can still contain a misleading claim. Performance on unseen PDFs remains unmeasured. See the [long-page experiment](CHUNKING.md) for a separate test of passage boundaries.
+The [RC4 replay](BENCHMARK.md#rc4-replay-results) shows how the app recovered a cited passage after two failed attempts.
+
+These automated checks measure expected terms and source pages on cases used during development. A match can still contain a misleading claim. In a separate [first test on two new synthetic reports](BENCHMARK.md#first-fresh-document-check-before-follow-up-changes), Qwen passed 11 of 13 answerable questions and Llama passed five. Both declined all three unsupported questions. [Later replays](BENCHMARK.md#second-generation-replay-and-remaining-limitations) used these same examples during development. See the [long-page experiment](CHUNKING.md) for a separate test of passage boundaries.
 
 ### Two reports and six yes/no questions · v2.4
 
