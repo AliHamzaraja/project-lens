@@ -80,7 +80,7 @@ For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the
 
 1. Upload one or more text PDFs. Each file has its own 10 MB and 100 page limit. A file previously used only for caching needs one upload to save its original.
 2. Choose **Close PDF** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
-3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. Ask chats remain temporary.
+3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. In **Ask**, the most recently updated chat opens automatically. Use the chat menu to switch conversations. **New chat** starts a blank conversation and saves it after the first response. **Delete chat** removes only that conversation after confirmation. Deleting a PDF removes all chats involving it.
 4. Uploading identical bytes under another name opens the existing entry. Different contents with the same name create separate entries.
 5. **Delete** requires confirmation and removes the original and metadata from this library and matching Project Lens vectors in the configured Chroma directory. Copies already open in another tab can remain visible until refreshed.
 
@@ -92,7 +92,7 @@ Group search ranks passages within each PDF and interleaves them, keeping up to 
 
 With the library enabled, send a list of saved IDs in `document_ids` to `/ask` or `/compare`. Omit `document_id` when sending the list. For history routes, join the sorted unique IDs with `~`. Removing any member deletes the comparison histories of groups containing it.
 
-The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals and metadata. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
+The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals, metadata, comparisons and chats, including questions, rewritten searches, model responses, source passages and timestamps. Anyone with server access can read or delete these chats. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
 
 ### Reuse PDF embeddings without saving originals
 
@@ -142,6 +142,16 @@ Rejections rose from 48 at East to 72 at West. Python checks the percentage incr
 The [Millhaven evaluation](#millhaven-audit--v23) records the results from this earlier test.
 
 ## Evaluation results
+
+### Follow-up questions in PDF Ask (v2.6 preview)
+
+Ask who held a role. If the answer includes a full name that also appears in a cited passage, try “When did she join?” Check the expanded question above the input. Choose **Use original wording** to skip the substitution. When several names match, choosing a name submits the rewritten question immediately. With two names you can also choose **Both people**.
+
+Each question runs a fresh search against the active PDFs. Reopening a saved chat reconstructs follow-up names from cited passages. Previous answers are never added to the search index. Starting a new chat resets context. Demo and temporary sessions have no saved history. **Compare this question** copies the expanded wording. The comparison endpoint and direct API calls stay independent.
+
+When there is no previous person, the Ask interface first searches the selected PDFs without generation. It suggests names from retrieved passages, with document labels, or asks you to add a name. Even a single suggestion needs confirmation. This lookup creates no chat entry. To bypass clarification, choose **Use original wording** and press Ask again.
+
+This version handles one English pronoun (he, she, his, him, her, they, them, their) using simple patterns. It can mistake an organization for a person or miss a name. Check the preview, particularly for possessives. It does not infer gender, remember older topics or resolve “it” or multiple pronouns together. Run the optional browser logic tests with `node --test ask_context.test.cjs`.
 
 ### v2.5 development benchmark
 
@@ -236,6 +246,9 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
+| `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
+| `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |
+| `DELETE /documents/{key}/chats/{chat_id}` | Delete one chat and return the latest remaining conversation. |
 | `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
 | `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
 | `GET /documents` | Return library availability and saved document metadata. |
@@ -267,5 +280,5 @@ The tests cover [PDF arithmetic](test_pdf_math.py), [table extraction and citati
 
 - Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
 - Use one server worker. The process keeps up to four document indexes in memory. The document library can reopen indexes evicted from memory. Restarting clears active document sessions. An optional ChromaDB cache preserves PDF embeddings. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
-- Questions are independent even when previous messages remain visible. Refreshing or changing sources clears Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes the current selection’s history. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
+- PDF Ask can resolve a single English personal pronoun using names from the last cited answer. Compare runs remain independent. Reopen the exact saved PDF selection after a refresh to resume Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes only the current selection’s comparisons. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
 - Keep the service on localhost. It has no authentication or rate limiting. When enabled, embeddings and generation send text to the configured Ollama host.

@@ -1002,3 +1002,35 @@ def rate_comparison(key: str, entry: int, value: Rating):
 def clear_comparisons(key: str):
     saved_library().clear_history(key)
     return {"cleared": True}
+
+
+class ChatQuery(Query):
+    original: str = Field(min_length=2, max_length=500, pattern=r"\S")
+    chat_id: int | None = Field(default=None, gt=0, le=9223372036854775807)
+
+
+@app.post("/chat")
+def chat_turn(query: ChatQuery, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    library = saved_library()
+    if not query.document_id:
+        raise HTTPException(422, "Choose a saved PDF first.")
+    # Generate outside the write transaction. Only the current query goes to retrieval.
+    started = perf_counter()
+    result = ask_pdf(query)
+    turn = dict(original=query.original, search=query.question, data=result,
+                seconds=round(perf_counter() - started, 2))
+    summary = library.save_turn(query.document_id, query.chat_id, turn)
+    return dict(chat=summary, turn=turn)
+
+
+@app.get("/documents/{key}/chats")
+def read_chats(key: str, response: Response, chat_id: int | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    return saved_library().chats(key, chat_id)
+
+
+@app.delete("/documents/{key}/chats/{chat_id}")
+def delete_chat(key: str, chat_id: int, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return saved_library().chats(key, chat_id, delete=True)

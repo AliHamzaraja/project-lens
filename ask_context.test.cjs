@@ -1,0 +1,124 @@
+// Run with node --test ask_context.test.cjs. No browser or model required.
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const html=require('node:fs').readFileSync(__dirname+'/index.html','utf8');
+const script=html.split('<script>')[1].split('</script>')[0];
+new vm.Script(script);
+const helpers=script.slice(script.indexOf('function citedNames'),script.indexOf('// End Ask context'));
+const formatSource=script.slice(script.indexOf('function sourceName'),script.indexOf('function presentSources'));
+const {citedNames,resolvePerson,candidatePeople,needsPerson}=vm.runInNewContext(formatSource+helpers+';({citedNames,resolvePerson,candidatePeople,needsPerson})');
+const evidence={mode:'generated',answer:'Ava Lane became director [1].',sources:[{text:'Ava Lane became director in April.'}]};
+test('fresh search uses the person, never the previous claim',()=>{
+ const names=citedNames(evidence);
+ assert.equal(resolvePerson('When did she join?',names)[0].query,'When did Ava Lane join?');
+ assert.equal(resolvePerson('What was her role?',names)[0].query,'What was Ava Lane’s role?');
+ assert.equal(resolvePerson('Who hired her?',names)[0].query,'Who hired Ava Lane?');
+});
+test('unsupported and wrongly cited names are ignored',()=>{
+ for(const change of [{mode:'abstained'},{mode:'search'},{answer:'Ava Lane [2]'},{answer:'Max Bells [1]'},{answer:'Ava Lane'}])
+   assert.equal(citedNames({...evidence,...change}).length,0);
+});
+test('multiple people produce separate choices',()=>{
+ const data={mode:'extractive',answer:'Ava Lane [1] and Sam Jones [2]',sources:[...evidence.sources,{text:'Sam Jones was elected.'}]};
+ const options=resolvePerson('When did he join?',citedNames(data));
+ assert.equal(options.length,2);
+ assert.equal(options[1].query,'When did Sam Jones join?');
+});
+test('no context, contractions and independent questions are left alone',()=>{
+ assert.equal(resolvePerson('When did she join?',[]),null);
+ for(const text of ['When did the project start?', 'Was she with him?', 'Where is it?', "She’s new?",'Did he replace Ray Jones?'])
+   assert.equal(resolvePerson(text,['Sam Jones']),null);
+});
+test('Ask form submits expanded text, compares independently and forgets after reset',async()=>{
+ const elements={},sent=[];
+ function node(){
+   return {value:'',children:[],classList:{remove(){}},append(...n){this.children.push(...n)},
+     replaceChildren(){this.children=[]},insertBefore(){},focus(){},addEventListener(){},
+     getBoundingClientRect(){return {top:0,bottom:0}}};
+ }
+ const $=s=>elements[s]??=node();
+ const context={$,out:node(),input:node(),pick:node(),generation:{checked:true},modelPicker:{value:'model'},
+   seq:0,locked:false,doc:{},performance,document:{},window:{scrollBy(){}},notice:node(),
+   busy(x){context.locked=x},block:node,showPassages(){},labelFor(){},sourcePayload:()=>({document_id:'doc'}),
+   request:async(url,opts)=>{sent.push(JSON.parse(opts.body));return evidence},
+   switchView(){},clearQuestions(){},questions:node(),updateCount(){}};
+ const code=formatSource+script.slice(script.indexOf('function citedNames'),script.indexOf('for(let i=0;i<38;i++'))+
+    script.slice(script.indexOf('function resetChat()'),script.indexOf("$('#reset').onclick"));
+ vm.runInNewContext(code,context);
+ async function submit(text){context.input.value=text;await $('form').onsubmit({preventDefault(){}})}
+ await submit('Who became director?');
+ await submit('When did she join?');
+ assert.equal(sent[1].question,'When did Ava Lane join?');
+ assert.equal(sent[1].document_id,'doc');
+ context.out.children[1].children.at(-1).onclick();
+ assert.equal(context.questions.value,sent[1].question);
+ context.resetChat();
+ await submit('When did she join?');
+ assert.equal(sent[2].question,'When did she join?');
+ assert.equal(sent[2].generate,false);
+ assert.equal(elements['#contextBar'].hidden,false);
+ context.doc.saved=true;
+ const chat={id:9,title:'Director',updated:new Date().toISOString()};
+ context.restoreChats({active:9,chats:[chat],turns:[
+   {original:'Who became director?',search:'Who became director?',seconds:0.2,data:evidence}
+ ]});
+ context.request=async(url,opts)=>{
+   assert.equal(url,'/chat');
+   const payload=JSON.parse(opts.body);
+   sent.push(payload);
+   return {chat,turn:{original:payload.original,search:payload.question,seconds:0.3,data:evidence}};
+ };
+ await submit('What was her role?');
+ assert.equal(sent[3].chat_id,9);
+ assert.equal(sent[3].original,'What was her role?');
+ assert.equal(sent[3].question,'What was Ava Lane’s role?');
+ $('#newChat').onclick();
+ const calls=[];
+ context.request=async(url,opts)=>{
+   calls.push(url);
+   sent.push(JSON.parse(opts.body));
+   return evidence;
+ };
+ await submit('What was her role?');
+ assert.deepEqual(calls,['/ask']);
+ assert.equal(sent[4].generate,false);
+ assert.equal(sent[4].chat_id,undefined);
+ assert.equal(sent[4].question,'What was her role?');
+});
+test('single PDF role follow-up uses cited name across PDF line breaks',()=>{
+ const source={title:'Cedar_Tool_Library.pdf · Page 1',page:1,text:'Owen\nKim served as interim manager.'};
+ const names=citedNames({...evidence,sources:[source],answer:'The interim manager was Owen Kim. [1]'});
+ assert.equal(resolvePerson('What was his role?',names)[0].query,'What was Owen Kim’s role?');
+ assert.equal(citedNames({...evidence,sources:[{text:'Ava Laney'}]}).length,0);
+});
+test('single PDF chips display the page once and empty results explain the search',()=>{
+ const fmt=script.slice(script.indexOf('function sourceName'),script.indexOf('function presentSources'));
+ const label=script.slice(script.indexOf('function labelFor'),script.indexOf('\n}',script.indexOf('function labelFor'))+2);
+ const api=vm.runInNewContext(fmt+label+';({sourceName,labelFor})',{modelNames:{}});
+ assert.equal(api.sourceName({title:'Sample_File.pdf · Page 12',page:12}),'Sample File');
+ assert.equal(api.labelFor({mode:'abstained',sources:[]}), 'No matching passages');
+});
+test('possessive wording keeps only the person for the next search',()=>{
+ const names=citedNames({...evidence,answer:'Ava Lane’s role was director [1].'});
+ assert.equal(resolvePerson('When did she start?',names)[0].query,'When did Ava Lane start?');
+});
+test('new PDF chat suggests people from relevant clauses and labels their sources',()=>{
+ const sources=[
+  {title:'North_Site.pdf · Page 1',text:'Tim West served as interim manager. Ava Lane became permanent manager.'},
+  {filename:'South_Site.pdf',text:'Sam Jones became permanent manager while Lee Drake served as chair.'}
+ ];
+ for(const pronoun of ['he','she','they']){
+   const q='When did '+pronoun+' become permanent manager?';
+   assert.ok(needsPerson(q));
+   const people=candidatePeople(q,sources);
+   assert.deepEqual([...people.keys()],['Ava Lane','Sam Jones']);
+   assert.deepEqual([...people.get('Sam Jones')],['South Site']);
+   assert.equal(resolvePerson(q,['Ava Lane and Sam Jones'])[0].query,'When did Ava Lane and Sam Jones become permanent manager?');
+ }
+});
+test('explicit questions bypass suggestions and absent evidence produces no names',()=>{
+ assert.equal(needsPerson('When did Ava Lane join?'),false);
+ assert.equal(candidatePeople('What was his role?',[]).size,0);
+ assert.equal(resolvePerson('What was their role?',['Sam Jones'])[0].query,'What was Sam Jones’s role?');
+});
