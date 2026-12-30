@@ -226,3 +226,10 @@ class Library:
             turns = [json.loads(r[0]) for r in db.execute(
                 "SELECT payload FROM chat_turns WHERE chat_id=? ORDER BY id", (chat_id,))]
             return dict(chats=items, active=chat_id, turns=turns)
+
+    def rename_chat(self, key, chat_id, title):
+        with self.lock, self.database() as db:
+            if not db.execute("UPDATE chats SET title=? WHERE selection=? AND id=?",
+                              (title, self.chat_key(key), chat_id)).rowcount:
+                raise HTTPException(404, "Chat unavailable.")
+            return dict(title=title)

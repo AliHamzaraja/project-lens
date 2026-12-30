@@ -1034,3 +1034,12 @@ def read_chats(key: str, response: Response, chat_id: int | None = None):
 def delete_chat(key: str, chat_id: int, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return saved_library().chats(key, chat_id, delete=True)
+
+
+class ChatTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=90, pattern=r"\S")
+
+
+@app.patch("/documents/{key}/chats/{chat_id}")
+def rename_chat(key: str, chat_id: int, value: ChatTitle):
+    return saved_library().rename_chat(key, chat_id, " ".join(value.title.split()))

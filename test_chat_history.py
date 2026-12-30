@@ -68,3 +68,15 @@ class ChatTests(unittest.TestCase):
         self.assertFalse(client.get(self.path).json()["chats"])
         with patch.object(app,"LIBRARY",None):
             self.assertEqual(client.post("/chat",json=self.query).status_code,404)
+
+    def test_rename_scope_validation_and_restart(self):
+        first = self.send()
+        path = self.path + "/" + str(first["chat"]["id"])
+        for title in ("   ", "x"*91):
+            self.assertEqual(client.patch(path, json={"title":title}).status_code, 422)
+        self.assertEqual(client.patch(path.replace(self.a,self.b), json={"title":"Other"}).status_code,404)
+        self.assertEqual(client.patch(path, json={"title":"  Staff  changes "}).status_code,200)
+        app.LIBRARY = Library(self.folder)
+        data = client.get(self.path).json()
+        self.assertEqual(data["chats"][0]["title"], "Staff changes")
+        self.assertEqual(data["turns"], [first["turn"]])

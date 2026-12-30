@@ -80,7 +80,7 @@ For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the
 
 1. Upload one or more text PDFs. Each file has its own 10 MB and 100 page limit. A file previously used only for caching needs one upload to save its original.
 2. Choose **Close PDF** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
-3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. In **Ask**, the most recently updated chat opens automatically. Use the chat menu to switch conversations. **New chat** starts a blank conversation and saves it after the first response. **Delete chat** removes only that conversation after confirmation. Deleting a PDF removes all chats involving it.
+3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. In **Ask**, the most recently updated chat opens automatically. Use the chat menu to switch conversations. Choose **Rename** to edit the saved title. Press Enter to save or Escape to cancel. Removing a name with × temporarily excludes it from follow-up context. Reopening the conversation restores context from the saved answer. **New chat** starts a blank conversation and saves it after the first response. **Delete chat** removes only that conversation after confirmation. Deleting a PDF removes all chats involving it.
 4. Uploading identical bytes under another name opens the existing entry. Different contents with the same name create separate entries.
 5. **Delete** requires confirmation and removes the original and metadata from this library and matching Project Lens vectors in the configured Chroma directory. Copies already open in another tab can remain visible until refreshed.
 
@@ -248,6 +248,7 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
 | `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
 | `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |
+| `PATCH /documents/{key}/chats/{chat_id}` | Rename a chat with a nonblank JSON `title` of 1–90 characters. |
 | `DELETE /documents/{key}/chats/{chat_id}` | Delete one chat and return the latest remaining conversation. |
 | `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
 | `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
