@@ -47,8 +47,14 @@ h1{margin:7px 0 6px;font:normal clamp(32px,4.1vw,49px)/1.14 Georgia,serif;letter
 .icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:var(--pale);color:var(--green)}
 .link{border:0;background:transparent;color:var(--green);padding:7px}
 #notice{color:#94411d;margin-top:10px}
+#historyPanel{margin:0 0 16px}
+#historyQuery{width:100%;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:white}
+#historyQuery:focus{outline:2px solid var(--green);outline-offset:2px}
+#historyMatches{max-height:230px;overflow:auto;font-size:14px;color:var(--sub)}
+#historyMatches button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid #dbe6df}
+#historyMatches button:hover{background:#eaf6f1}
 #chatTools:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 18px}
-#chatTools select{flex:1 1 220px;min-width:0;max-width:100%;text-overflow:ellipsis}
+#chatTools #chatPicker{flex:1 1 220px;min-width:0;max-width:100%;text-overflow:ellipsis}
 #deleteChat{color:#943636}
 #chat{max-width:840px;margin:22px auto 0}
 h2,h3,p{margin:0}
@@ -70,7 +76,7 @@ h3{font-size:16px;letter-spacing:-.2px}
 #contextBar .chooseTitle{flex-basis:100%;font-weight:650}
 #renamePanel:not([hidden]){display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
 #renamePanel input{min-width:0;flex:1 1 180px;padding:10px;border:1px solid #91b8af;border-radius:10px}
-@media(max-width:600px){#chatTools select{flex-basis:100%}#chatTools button{font-size:13px;padding:7px}#contextBar .person{flex-basis:110px}}
+@media(max-width:600px){#chatTools #chatPicker{flex-basis:100%}#chatTools button{font-size:13px;padding:7px}#contextBar .person{flex-basis:110px}}
 #contextBar[hidden]{display:none}
 .contextUsed{color:var(--green);font-size:14px;margin-bottom:10px;overflow-wrap:anywhere}
 .composer{position:sticky;bottom:0;background:linear-gradient(transparent,var(--paper) 14px);padding:14px 0 16px}
@@ -291,7 +297,13 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="head"><h2 id="chatTitle">Explore a topic</h2><button class="link" id="reset" hidden>Clear chat</button></div>
 <div id="chatTools" hidden>
 <select aria-label="Saved chats for these PDFs" id="chatPicker"></select>
+<button id="findChat" class="link" aria-controls="historyPanel" aria-expanded="false">Find chat</button>
+<select id="exportChat" aria-label="Export current chat"><option value="">Export chat</option><option value="md">Markdown (.md)</option><option value="json">JSON (.json)</option></select>
 <button id="newChat">+ New chat</button><button class="link" id="renameChat">Rename</button><button class="link" id="deleteChat">Delete chat</button>
+</div>
+<div id="historyPanel" hidden>
+<input type="search" id="historyQuery" maxlength="200" placeholder="Search titles, questions and answers in these PDFs" aria-label="Search saved chats for these PDFs">
+<div id="historyMatches" role="region" aria-label="Matching chats" aria-live="polite"></div>
 </div>
 <div id="renamePanel" hidden>
 <input type="search" id="chatName" aria-label="Conversation name" maxlength="90" placeholder="Conversation name">
@@ -372,7 +384,7 @@ const urls=new Map();
 const sourcePayload=()=>doc?.ids?{document_ids:doc.ids}:{document_id:doc?.document_id??null};
 function busy(value){
   for(const el of [pick,clearPDF,$('#upload'),$('#demo'),$('form button'),$('#run'),$('#reset'),$('#discard'),...document.querySelectorAll('#suggestions button')]) el.disabled=value;
-  for(const control of document.querySelectorAll('#chatTools button,#chatPicker'))control.disabled=value;
+  for(const control of document.querySelectorAll('#chatTools button,#chatPicker,#exportChat,#historyQuery,#historyMatches button'))control.disabled=value;
   locked=value;if(!value)previewContext();$("#discard").disabled=value||!runs.length;
 }
 async function request(url,options){
@@ -724,7 +736,87 @@ function shortTime(value){
     month:'short',day:'numeric',...(date.getFullYear()===today.getFullYear()?{}:{year:'numeric'})};
   return date.toLocaleString(undefined,{...day,hour:'numeric',minute:'2-digit'});
 }
+let chatTurns=[], searchVersion=0, searchTimer;
+const historyField=$('#historyQuery'), matchesBox=$('#historyMatches');
+function closeHistorySearch(){
+  clearTimeout(searchTimer);
+  searchVersion++;
+  historyField.value='';
+  matchesBox.replaceChildren();
+  $('#historyPanel').hidden=true;
+  $('#findChat').setAttribute('aria-expanded','false');
+}
+$('#findChat').onclick=()=>{
+  if(!$('#historyPanel').hidden){closeHistorySearch();return}
+  $('#renamePanel').hidden=true;
+  $('#historyPanel').hidden=false;
+  $('#findChat').setAttribute('aria-expanded','true');
+  historyField.focus();
+};
+historyField.onkeydown=e=>{
+  if(e.key==='Escape'){closeHistorySearch();$('#findChat').focus()}
+};
+historyField.oninput=()=>{
+  clearTimeout(searchTimer);
+  const version=++searchVersion,query=historyField.value.trim();
+  matchesBox.textContent=query?'Searching…':'';
+  if(!query||!doc?.saved)return;
+  const url=chatURL(doc.document_id)+'/search';
+  searchTimer=setTimeout(async()=>{
+    try{
+      const hits=await request(url,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({query}),cache:'no-store'});
+      if(version!==searchVersion)return;
+      matchesBox.textContent=hits.length?'':'No matching chats for these PDFs.';
+      for(const row of hits){
+        const btn=block('button','link',row.title+' · '+shortTime(row.updated));
+        btn.onclick=()=>changeChat(row.id);
+        matchesBox.append(btn);
+      }
+    }catch(error){if(version===searchVersion)matchesBox.textContent=error.message}
+  },250);
+};
+// Export only the open conversation. Leave raw source passages and internal IDs out.
+function chatSnapshot(title,documents,turns){
+  return {title,documents,turns:turns.map(({original,search,at,seconds,data})=>({
+    question:original,search,at,seconds,model:data.chat_model||null,mode:data.mode,
+    answer:data.answer,sources:(data.sources||[]).map((s,i)=>({
+      number:i+1,document:sourceName(s),page:s.page??null
+    }))
+  }))};
+}
+function chatMarkdown(chat){
+  // Use indented code blocks for untrusted text, including links and inline HTML.
+  const literal=value=>String(value).replace(/\r\n?/g,'\n').split('\n').map(line=>'    '+line).join('\n');
+  const lines=['# Project Lens conversation',literal(chat.title),'## Documents',literal(chat.documents)];
+  chat.turns.forEach((t,i)=>{
+    lines.push('## Question '+(i+1),literal(t.question));
+    if(t.search!==t.question)lines.push('**Searched for**',literal(t.search));
+    lines.push('**Response**',literal([t.at,t.model,t.mode,t.seconds+' s'].filter(Boolean).join(' · ')),literal(t.answer));
+    if(t.sources.length)lines.push('**Retrieved sources**',literal(t.sources.map(s=>
+      '['+s.number+'] '+s.document+(s.page?' · Page '+s.page:'')).join('\n')));
+  });
+  return lines.join('\n\n')+'\n';
+}
+$('#exportChat').onchange=e=>{
+  const ext=e.target.value;
+  e.target.value='';
+  if(locked||!activeChat||!ext)return;
+  const title=chatList.find(c=>c.id===activeChat).title;
+  const chat=chatSnapshot(title,doc.name,chatTurns);
+  const json=ext==='json';
+  const file=new Blob([json?JSON.stringify(chat,null,2):chatMarkdown(chat)],
+    {type:(json?'application/json':'text/markdown')+';charset=utf-8'});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);
+  link.download='project-lens-chat-'+activeChat+'.'+ext;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
 function updateChatTools(){
+  closeHistorySearch();
+  $('#findChat').hidden=!chatList.length;
+  $('#exportChat').hidden=!activeChat;
   $('#renamePanel').hidden=true;
   $('#renameChat').hidden=!activeChat;
   $('#chatTools').hidden=!doc?.saved;
@@ -766,6 +858,7 @@ function finishTurn(turn,reply,byline,item,previous){
 }
 function restoreChats(saved){
   resetChat();
+  chatTurns=saved?.turns||[];
   chatList=saved?.chats||[];
   activeChat=saved?.active||null;
   updateChatTools();
@@ -798,6 +891,7 @@ $('#newChat').onclick=()=>{
 const nameField=$('#chatName');
 $('#renameChat').onclick=()=>{
   if(locked||!activeChat)return;
+  closeHistorySearch();
   nameField.value=chatList.find(c=>c.id===activeChat).title;
   $('#renamePanel').hidden=false;nameField.select();
 };
@@ -866,6 +960,7 @@ $('form').onsubmit=async e=>{
         ...(save?{original:question,chat_id:activeChat}:{})})});
     if(id!==seq)return;
     if(save){
+      chatTurns.push(result.turn);
       activeChat=result.chat.id;
       chatList=[result.chat,...chatList.filter(c=>c.id!==activeChat)];
       updateChatTools();

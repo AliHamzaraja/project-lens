@@ -1043,3 +1043,13 @@ class ChatTitle(BaseModel):
 @app.patch("/documents/{key}/chats/{chat_id}")
 def rename_chat(key: str, chat_id: int, value: ChatTitle):
     return saved_library().rename_chat(key, chat_id, " ".join(value.title.split()))
+
+
+class ChatSearch(BaseModel):
+    query: str = Field(min_length=1, max_length=200, pattern=r"\S")
+
+
+@app.post("/documents/{key}/chats/search")
+def search_chats(key: str, value: ChatSearch, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return saved_library().search_chats(key, value.query)

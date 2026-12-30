@@ -233,3 +233,23 @@ class Library:
                               (title, self.chat_key(key), chat_id)).rowcount:
                 raise HTTPException(404, "Chat unavailable.")
             return dict(title=title)
+
+    def search_chats(self, key, query):
+        """Match visible conversation fields, excluding retrieved passage text."""
+        key = self.chat_key(key)
+        needle = query.strip().casefold()
+        with self.database() as db:
+            db.execute("BEGIN")
+            self.check_document(db, key)
+            db.create_function("matches_text", 1, lambda s: needle in (s or "").casefold())
+            rows = db.execute("""
+                SELECT id, title, updated FROM chats AS c
+                WHERE selection=? AND (matches_text(title) OR EXISTS (
+                    SELECT 1 FROM chat_turns AS t WHERE t.chat_id=c.id AND (
+                        matches_text(json_extract(payload,'$.original')) OR
+                        matches_text(json_extract(payload,'$.search')) OR
+                        matches_text(json_extract(payload,'$.data.answer'))
+                    )
+                )) ORDER BY updated DESC, id DESC
+            """, (key,))
+            return [dict(row) for row in rows]

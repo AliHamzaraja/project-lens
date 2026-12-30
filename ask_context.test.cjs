@@ -33,12 +33,12 @@ test('no context, contractions and independent questions are left alone',()=>{
 test('Ask form submits expanded text, compares independently and forgets after reset',async()=>{
  const elements={},sent=[];
  function node(){
-   return {value:'',children:[],classList:{remove(){}},append(...n){this.children.push(...n)},
+   return {setAttribute(){},value:'',children:[],classList:{remove(){}},append(...n){this.children.push(...n)},
      replaceChildren(){this.children=[]},insertBefore(){},focus(){},addEventListener(){},
      getBoundingClientRect(){return {top:0,bottom:0}}};
  }
  const $=s=>elements[s]??=node();
- const context={$,out:node(),input:node(),pick:node(),generation:{checked:true},modelPicker:{value:'model'},
+ const context={$,clearTimeout,out:node(),input:node(),pick:node(),generation:{checked:true},modelPicker:{value:'model'},
    seq:0,locked:false,doc:{},performance,document:{},window:{scrollBy(){}},notice:node(),
    busy(x){context.locked=x},block:node,showPassages(){},labelFor(){},sourcePayload:()=>({document_id:'doc'}),
    request:async(url,opts)=>{sent.push(JSON.parse(opts.body));return evidence},
@@ -121,4 +121,25 @@ test('explicit questions bypass suggestions and absent evidence produces no name
  assert.equal(needsPerson('When did Ava Lane join?'),false);
  assert.equal(candidatePeople('What was his role?',[]).size,0);
  assert.equal(resolvePerson('What was their role?',['Sam Jones'])[0].query,'What was Sam Jones’s role?');
+});
+
+const exportCode=script.slice(script.indexOf('function chatSnapshot'),script.indexOf("$('#exportChat').onchange"));
+const {chatSnapshot,chatMarkdown}=vm.runInNewContext(formatSource+exportCode+';({chatSnapshot,chatMarkdown})');
+test('export preserves rewritten questions and citation order without passage text',()=>{
+ const data={...evidence,chat_model:'qwen2.5:7b',answer:'April [2]',sources:[
+   {title:'Other.pdf',page:3},{title:'Ava_Lane.pdf · Page 1',page:1,text:'private passage'}]};
+ const chat=chatSnapshot('Staff','Other.pdf · Ava_Lane.pdf',[
+   {original:'When did she join?',search:'When did Ava Lane join?',seconds:0.1,at:'2026-12-30T10:00Z',data}]);
+ const md=chatMarkdown(chat);
+ for(const part of ['Staff','When did she join?','When did Ava Lane join?','April [2]','[2] Ava Lane · Page 1','qwen2.5:7b','2026-12-30T10:00Z'])
+   assert.ok(md.includes(part));
+ assert.equal(JSON.parse(JSON.stringify(chat)).turns[0].sources[1].number,2);
+ assert.ok(!JSON.stringify(chat).includes('private passage'));
+});
+test('Markdown keeps user text literal and supports no sources',()=>{
+ const md=chatMarkdown(chatSnapshot('Example','Test.pdf',[{original:'Test',search:'Test',seconds:1,
+   data:{mode:'abstained',answer:'No evidence.\n<img src="example"> '}}]));
+ assert.ok(md.includes('\n    <img'));
+ assert.ok(!md.includes('Searched for'));
+ assert.ok(!md.includes('Retrieved sources'));
 });

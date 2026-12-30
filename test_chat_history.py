@@ -80,3 +80,32 @@ class ChatTests(unittest.TestCase):
         data = client.get(self.path).json()
         self.assertEqual(data["chats"][0]["title"], "Staff changes")
         self.assertEqual(data["turns"], [first["turn"]])
+
+    def test_search_fields_and_selection(self):
+        with patch.object(app, "answer_with_model", return_value=dict(
+                mode="generated", answer="Straße 100% [1]", chat_model="mock",
+                sources=[dict(text="Hidden passage", page=1)])):
+            chat = self.send(generate=True, original="Who was in charge?")["chat"]["id"]
+        client.patch(self.path+"/"+str(chat), json={"title":"Staff"})
+        self.send(question="Separate thread", original="Separate thread")
+        def find(q, path=self.path):
+            response = client.post(path+"/search", json={"query":q})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            return [row["id"] for row in response.json()]
+        for term in ("STAFF", "in charge", "managed the store", "strasse", "100%"):
+            self.assertEqual(find(term), [chat])
+        for term in ("Hidden passage", "mock", "100_", "missing"):
+            self.assertEqual(find(term), [])
+        self.assertEqual(find("Staff",self.path.replace(self.a,self.b)), [])
+        for query in (" ", "a"*201):
+            self.assertEqual(client.post(self.path+"/search",json={"query":query}).status_code,422)
+
+    def test_search_group_order_and_deletion(self):
+        group = self.path.replace(self.a, self.b+"~"+self.a)
+        chat = self.send(document_id=None,document_ids=[self.a,self.b])["chat"]["id"]
+        def find(path):
+            return client.post(path+"/search",json={"query":"managed"}).json()
+        self.assertEqual(find(self.path), [])
+        self.assertEqual(find(group)[0]["id"],chat)
+        client.delete(group+"/"+str(chat))
+        self.assertEqual(find(group), [])

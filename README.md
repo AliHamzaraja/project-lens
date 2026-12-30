@@ -92,6 +92,10 @@ Group search ranks passages within each PDF and interleaves them, keeping up to 
 
 With the library enabled, send a list of saved IDs in `document_ids` to `/ask` or `/compare`. Omit `document_id` when sending the list. For history routes, join the sorted unique IDs with `~`. Removing any member deletes the comparison histories of groups containing it.
 
+**Find chat** searches saved titles, original questions, rewritten searches and answers for the current PDF selection. Enter a word or phrase and select a result to open the conversation. Matching ignores case and treats punctuation literally. Retrieved passages are excluded. Searches run locally without calling Ollama.
+
+**Export chat** downloads the open conversation as Markdown for reading or JSON for further analysis. Each turn includes the question, answer, timestamp, response duration, model when available, and numbered source references. Markdown shows the search wording when it changed. JSON keeps both wordings. The download omits raw source passages, but answers may quote sensitive text. Deleting a chat leaves downloaded files in place.
+
 The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals, metadata, comparisons and chats, including questions, rewritten searches, model responses, source passages and timestamps. Anyone with server access can read or delete these chats. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
 
 ### Reuse PDF embeddings without saving originals
@@ -248,6 +252,7 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
 | `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
 | `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |
+| `POST /documents/{key}/chats/search` | Send a JSON `query` (1–200 characters) to find matching chat titles and IDs for this exact selection. |
 | `PATCH /documents/{key}/chats/{chat_id}` | Rename a chat with a nonblank JSON `title` of 1–90 characters. |
 | `DELETE /documents/{key}/chats/{chat_id}` | Delete one chat and return the latest remaining conversation. |
 | `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
