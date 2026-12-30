@@ -143,3 +143,16 @@ test('Markdown keeps user text literal and supports no sources',()=>{
  assert.ok(!md.includes('Searched for'));
  assert.ok(!md.includes('Retrieved sources'));
 });
+
+test('her before a time phrase stays an object, her role stays possessive',()=>{
+ const query=q=>resolvePerson(q,['Maya Reed'])[0].query;
+ assert.equal(query('Who hired her in June?'),'Who hired Maya Reed in June?');
+ assert.equal(query('Who met her after lunch?'),'Who met Maya Reed after lunch?');
+ assert.equal(query('What was her role in June?'),'What was Maya Reed’s role in June?');
+});
+test('cited accented names survive PDF normalization and explicit names bypass expansion',()=>{
+ const data={...evidence,answer:'José Silva was director [1].',sources:[{text:'Jose\u0301 Silva was director.'}]};
+ assert.deepEqual([...citedNames(data)],['José Silva']);
+ assert.equal(resolvePerson('Did José Silva hire her?',['Maya Reed']),null);
+ assert.equal(citedNames({...data,sources:[{text:'José Silvano'}]}).length,0);
+});

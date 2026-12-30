@@ -624,7 +624,7 @@ function citedNames(data, previous=''){
 }
 function personNames(answer,sources,hasName,previous){
   const names=new Set();
-  const phrase=/\b(?:[A-Z][a-z]+(?:[-’'][A-Z]?[a-z]+)?)(?: [A-Z][a-z]+(?:[-’'][A-Z]?[a-z]+)?){1,3}\b/g;
+  const phrase=/(?<![\p{L}\p{M}\p{N}_])\p{Lu}[\p{Ll}\p{M}]+(?:[-’']\p{Lu}?[\p{Ll}\p{M}]+)?(?: \p{Lu}[\p{Ll}\p{M}]+(?:[-’']\p{Lu}?[\p{Ll}\p{M}]+)?){1,3}(?![\p{L}\p{M}\p{N}_])/gu;
   for(const [raw] of answer.matchAll(phrase)){
     const name=raw.replace(/[’']s$/,'').replace(/^(?:(?:The|According|In|On|At|After|Before|During|President|Director|Manager|Interim|Permanent|Dr|Mr|Ms) )+/,'');
     if(!name.includes(' ')||/\b(?:Report|Company|Team|Board|Committee|Office|Department|Project|Group|Inc|University|Bank|City|County|School|Lab|January|February|March|April|May|June|July|August|September|October|November|December)\b/.test(name))continue;
@@ -640,8 +640,11 @@ function resolvePerson(text,names){
   if(!names.length||matches.length!==1)return null;
   const [m]=matches;
   const tail=text.slice(m.index+m[0].length);
-  if(/^['’]/.test(tail)||/\b[A-Z][a-z]+ [A-Z][a-z]+\b/.test(text))return null;
-  const possessive=/^(his|their)$/i.test(m[0])||(/^her$/i.test(m[0])&&/^\s+[a-z]/i.test(tail));
+  if(/^['’]/.test(tail)||/\p{Lu}[\p{Ll}\p{M}]+ \p{Lu}[\p{Ll}\p{M}]+/u.test(text))return null;
+  // In “hired her in June”, her is the object. Keep “her role” possessive.
+  const objectTail=/^\s+(?:in|on|at|to|from|for|by|as|during|before|after|with|about|last|yesterday|today|again)\b/i.test(tail);
+  const possessive=/^(his|their)$/i.test(m[0])||
+    (/^her$/i.test(m[0])&&/^\s+[a-z]/i.test(tail)&&!objectTail);
   return names.map(name=>({name,query:text.slice(0,m.index)+name+(possessive?'’s':'')+tail}));
 }
 // Only suggest names found in the selected passages. Never select by gender.
