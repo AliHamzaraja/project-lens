@@ -638,3 +638,135 @@ def reason_excerpt(question, hits, first_ref, replies):
             if common & phrases(explanation):
                 matches.append(f'“{quote}” [{n}]')
     return matches[0] if len(matches) == 1 else None
+
+
+# A role belongs to a person, not to everyone mentioned on a cited page.
+_PERSON = r"[A-ZÀ-Þ][^\W\d_]*(?:[-’'][^\W\d_]+)* [A-ZÀ-Þ][^\W\d_]*(?:[-’'][^\W\d_]+)*"
+_INTERIM = re.compile(
+    rf"\b(?P<people>{_PERSON}(?:(?:, | and ){_PERSON})*) "
+    r"(?i:(?:previously )?(?:served as|worked as|was|were|held|had held|acted as) "
+    r"(?:(?:an?|the) )?(?:interim|temporary|acting) "
+    r"(?:managers?|management (?:positions?|roles?)|directors?))\b")
+_BEFORE = re.compile(
+    rf"(?i:who (?:held (?:the|this) (?:position|role) before|preceded|was (?:the )?manager before)) "
+    rf"({_PERSON})(?: and ({_PERSON}))?[?.]?")
+_SUCCESSION = re.compile(
+    rf"\b({_PERSON}) (?i:served as|was) (?:the )?(interim|acting|temporary) "
+    rf"(manager|director)(?: during launch)?\. ({_PERSON}) "
+    r"(?i:became|was appointed) (?:the )?permanent \3\b(?=\s+on\b|[.]|$)")
+
+
+def interim_conflict(answer, cited):
+    """Check each explicit interim manager/director claim against cited role holders."""
+    def claims(text):
+        for match in _INTERIM.finditer(" ".join(text.split())):
+            role = "director" if "director" in match[0].casefold() else "manager"
+            for name in re.split(r", | and ", match["people"]):
+                yield (name.casefold(), role)
+    asserted = set(claims(answer))
+    if not asserted:
+        return False
+    supported = {pair for hit in cited for pair in claims(hit["text"])}
+    return any(pair not in supported and any(r == pair[1] for _, r in supported)
+               for pair in asserted)
+
+
+def predecessor_evidence(question, hits):
+    """Return grounded role statements for narrow, explicit before-X questions."""
+    request = _BEFORE.fullmatch(" ".join(question.split()))
+    if not request:
+        return None
+    wanted = [name for name in request.groups() if name]
+    found = {name: {} for name in wanted}
+    for i, hit in enumerate(hits, 1):
+        text = " ".join(hit["text"].split())
+        for match in _SUCCESSION.finditer(text):
+            prior, kind, role, later = match.groups()
+            if "manager before" in request[0].casefold() and role != "manager":
+                continue
+            if later not in found or prior == later:
+                continue
+            prefix = re.split(r"[.!?]", text[:match.start()])[-1]
+            if DOUBT.search(prefix) or re.search(r"\b(?:rumor|denied|incorrect|false|claimed)\b", prefix, re.I):
+                continue
+            key = (hit.get("document_id"), prior, kind, role)
+            quote = text[match.start():match.start(4)].strip()
+            found[later].setdefault(key, (i, quote))
+    if any(len(rows) != 1 for rows in found.values()):
+        return None
+    lines = []
+    for later in wanted:
+        i, quote = next(iter(found[later].values()))
+        lines.append(f"“{quote}” [{i}]")
+    return "\n\n".join(lines)
+
+
+# Only recover literal appointment statements. Never infer roles from co-occurrence.
+_ROLE_QUESTION = re.compile(rf"(?i:what (?:is|was)) ({_PERSON})[’']s (?i:role|position|job)[?.]?")
+_APPOINTMENT = re.compile(
+    rf"(?P<name>{_PERSON}) (?i:served as|worked as|was|became|was appointed) "
+    r"(?:(?:the|an?|the new) )?(?P<kind>interim|temporary|acting|permanent) "
+    r"(?P<role>manager|director)(?: during launch| on [A-Z][a-z]+ \d{1,2}(?:, \d{4})?)?[.]?")
+
+
+def _role_quotes(question, hits):
+    """Return (person, passage number, exact statement) or no safe match."""
+    person = _ROLE_QUESTION.fullmatch(question)
+    appointment = re.fullmatch(r"who became (?:the )?permanent (manager|director)s?[?.]?",
+                               question, re.I)
+    if not person and not appointment:
+        return []
+    docs = {hit.get("document_id") for hit in hits}
+    matches = {}
+    for i, hit in enumerate(hits, 1):
+        doc = hit.get("document_id")
+        for sentence in re.split(r"(?<=[.!?])\s+", " ".join(hit["text"].split())):
+            text = sentence.removeprefix("Management ")
+            m = _APPOINTMENT.fullmatch(text)
+            if not m:
+                # An additional, unparsed appointment may conflict with the simple one.
+                if person and person[1] in text and re.search(r"\b(manager|director)\b", text, re.I):
+                    return []
+                if appointment and re.search(r"\bpermanent " + appointment[1] + r"\b", text, re.I):
+                    return []
+                continue
+            if person:
+                if m["name"] != person[1]:
+                    continue
+            elif m["kind"] != "permanent" or m["role"] != appointment[1].lower():
+                continue
+            matches.setdefault((doc, text), (m["name"], i, text))
+    if person and len(matches) != 1:
+        return []
+    if appointment and (len(matches) != len(docs) or {key[0] for key in matches} != docs):
+        return []
+    return list(matches.values())
+
+
+def recover_roles(question, hits, row):
+    """Post-validation fallback shared by Ask, Compare and saved-run replay."""
+    if (row.get("mode") not in {"generated", "abstained"} or not hits
+            or any(h.get("incomplete_group") or "page" not in h for h in hits)):
+        return row
+    question = " ".join(question.split())
+    reason = row.get("reason")
+    if row["mode"] == "abstained":
+        quote = predecessor_evidence(question, hits)
+        if quote:
+            return dict(row, mode="extractive", reason="recovered_excerpt",
+                        recovery_reason=reason, answer=quote)
+    matches = _role_quotes(question, hits)
+    if not matches:
+        return row
+    if row["mode"] == "generated":
+        # A name and its passage number must travel together, not just occur
+        # somewhere in the same response. Prefer direct excerpts for unclear pairings.
+        parts = re.split(r"\[(\d+)\]", row["answer"])
+        cited = [(statement, int(ref)) for statement, ref in zip(parts[::2], parts[1::2])]
+        if all(any(name in statement and i == ref for statement, ref in cited)
+               for name, i, _ in matches):
+            return row
+        reason = "incomplete_role_coverage"
+    quote = "\n\n".join(f"“{text}” [{i}]" for _, i, text in matches)
+    return dict(row, mode="extractive", reason="recovered_excerpt",
+                recovery_reason=reason, answer=quote)

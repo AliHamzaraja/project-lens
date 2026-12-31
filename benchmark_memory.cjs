@@ -61,6 +61,15 @@ add('isolation',[owen],role,lookup(),{reset:'pdf'});
 add('isolation',[owen],query,send('When did Arun Shah become permanent manager?'),{reset:'reopen'});
 add('isolation',[pair],role,send('What was Arun Shah’s role?'),{remove:'Rosa Diaz'});
 
+// Routing after a predecessor lookup should focus on the interim staff.
+const staff=answer('“Leila Ford was the interim manager.” [1] “Owen Kim served as interim manager.” [2]',
+  [{...alder,text:'Leila Ford was the interim manager. '+alder.text},cedar],'extractive');
+add('role history',[pair],'Who held the position before her?',
+  send('Who held the position before Arun Shah and Rosa Diaz?'),{click:'Both people'});
+add('role history',[staff],role,ask('Leila Ford','Owen Kim','Both people'));
+add('role history',[staff],role,send('What was Owen Kim’s role?'),{click:'Owen Kim'});
+add('role history',[staff,owen],'What was his annual salary?',send('What was Owen Kim’s annual salary?'));
+
 async function run(c){
   const nodes={},calls=[];
   function node(tag,style,label){

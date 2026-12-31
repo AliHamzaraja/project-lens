@@ -369,6 +369,8 @@ modelPicker.onchange=()=>{
 function labelFor(data){
   const name=modelNames[data.chat_model]||data.chat_model;
   if(data.reason==='table_excerpt')return 'PDF table · no model used';
+  if(data.recovery_reason)return 'Recovered PDF excerpt';
+  if(data.reason==='role_evidence')return 'PDF role summary · no model used';
   if(data.reason==='exact_heading')return 'PDF excerpt · no model used';
   if(data.mode==='calculated')return 'Calculated · no model used';
   if(data.mode==='offline')return 'Ollama unavailable';
