@@ -54,7 +54,15 @@ h1{margin:7px 0 6px;font:normal clamp(32px,4.1vw,49px)/1.14 Georgia,serif;letter
 #historyMatches button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid #dbe6df}
 #historyMatches button:hover{background:#eaf6f1}
 #chatTools:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 18px}
-#chatTools #chatPicker{flex:1 1 220px;min-width:0;max-width:100%;text-overflow:ellipsis}
+.chatChoice{position:relative;display:flex;align-items:center;flex:1 1 100%;min-width:0;gap:12px;padding:12px 16px;background:white;border:1px solid #bfd4cc;border-radius:11px;color:#174c44}
+.chatChoice:hover{background:#eef7f2}
+.chatChoice:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.chatChoice::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);flex:none}
+#pickerTitle{flex:1;overflow-wrap:anywhere;font-weight:650}
+#pickerTime{font-size:13px;color:var(--sub)}
+#chatTools #chatPicker{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#chatTools #newChat{margin-left:auto}
+#historyPanel small{display:block;color:var(--sub);margin-bottom:8px}
 #deleteChat{color:#943636}
 #chat{max-width:840px;margin:22px auto 0}
 h2,h3,p{margin:0}
@@ -76,7 +84,12 @@ h3{font-size:16px;letter-spacing:-.2px}
 #contextBar .chooseTitle{flex-basis:100%;font-weight:650}
 #renamePanel:not([hidden]){display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
 #renamePanel input{min-width:0;flex:1 1 180px;padding:10px;border:1px solid #91b8af;border-radius:10px}
-@media(max-width:600px){#chatTools #chatPicker{flex-basis:100%}#chatTools button{font-size:13px;padding:7px}#contextBar .person{flex-basis:110px}}
+@media(max-width:600px){#chatTools:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.chatChoice{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+.chatChoice::after{grid-area:1/2/3/3}
+#chatTools #newChat{margin:0;grid-column:1/-1;grid-row:2}
+#chatTools button,#chatTools #exportChat{font-size:13px;min-height:44px;padding:7px}
+#chatTools #exportChat{padding-right:28px;background-position:right 5px center}#contextBar .person{flex-basis:110px}}
 #contextBar[hidden]{display:none}
 .contextUsed{color:var(--green);font-size:14px;margin-bottom:10px;overflow-wrap:anywhere}
 .composer{position:sticky;bottom:0;background:linear-gradient(transparent,var(--paper) 14px);padding:14px 0 16px}
@@ -260,7 +273,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="head"><h2>Document library <span id="libraryCount"></span></h2>
 <button id="closeDrawer" aria-label="Close library">✕</button></div>
 <button class="primary" id="addSaved">＋ Upload PDF</button>
-<label id="findBox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="findPDF" type="search" placeholder="Find a document" aria-label="Find a document"></label>
+<label id="findBox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="findPDF" type="search" placeholder="Search PDF filenames" aria-label="Search PDF filenames"></label>
 <div id="selectionBar"><label><input type="checkbox" id="selectAll">All PDFs</label>
 <button class="primary" id="applyGroup" disabled>Use selected (0)</button></div>
 <div id="savedList"></div>
@@ -296,13 +309,17 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div id="chat" hidden>
 <div class="head"><h2 id="chatTitle">Explore a topic</h2><button class="link" id="reset" hidden>Clear chat</button></div>
 <div id="chatTools" hidden>
+<div class="chatChoice">
+<span id="pickerTitle" aria-hidden="true"></span><span id="pickerTime" aria-hidden="true"></span>
 <select aria-label="Saved chats for these PDFs" id="chatPicker"></select>
+</div>
 <button id="findChat" class="link" aria-controls="historyPanel" aria-expanded="false">Find chat</button>
 <select id="exportChat" aria-label="Export current chat"><option value="">Export chat</option><option value="md">Markdown (.md)</option><option value="json">JSON (.json)</option></select>
 <button id="newChat">+ New chat</button><button class="link" id="renameChat">Rename</button><button class="link" id="deleteChat">Delete chat</button>
 </div>
 <div id="historyPanel" hidden>
-<input type="search" id="historyQuery" maxlength="200" placeholder="Search titles, questions and answers in these PDFs" aria-label="Search saved chats for these PDFs">
+<small id="chatScope">Only chats saved for this exact PDF selection appear here.</small>
+<input type="search" aria-describedby="chatScope" id="historyQuery" maxlength="200" placeholder="Search chat titles, questions and answers" aria-label="Search saved chats for these PDFs">
 <div id="historyMatches" role="region" aria-label="Matching chats" aria-live="polite"></div>
 </div>
 <div id="renamePanel" hidden>
@@ -836,6 +853,9 @@ function updateChatTools(){
     opt.value=String(c.id);picker.append(opt);
   }
   picker.value=String(activeChat||'');
+  const current=chatList.find(c=>String(c.id)===picker.value);
+  $('#pickerTitle').textContent=current?.title||'New chat';
+  $('#pickerTime').textContent=current?shortTime(current.updated):'Saved after your first question';
   $('#deleteChat').hidden=!activeChat;
   $('#newChat').hidden=!activeChat;
 }
@@ -1352,7 +1372,7 @@ function filterLibrary(){
     if(!row.hidden)visible++;
   }
   $('#emptyList').hidden=visible>0;
-  $('#emptyList').textContent=savedList.children.length?'No matching documents.':'Upload a PDF to save it here.';
+  $('#emptyList').textContent=savedList.children.length?'No filenames match. To search messages, clear this filter, select your PDFs and choose Find chat.':'Upload a PDF to save it here.';
 }
 $('#findPDF').oninput=filterLibrary;
 const allPDFs=$('#selectAll'), applyGroup=$('#applyGroup');
