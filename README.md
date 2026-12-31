@@ -4,7 +4,7 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[v2.6 release notes](RELEASE-v2.6.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
@@ -53,11 +53,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.5-dev .
+docker build -t project-lens:v2.6-dev .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.5-dev
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.6-dev
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -68,19 +68,19 @@ With Docker Desktop and Ollama running on your Mac, stop any other Project Lens 
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.5-dev .
+docker build -t project-lens:v2.6-dev .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.5-dev
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.6-dev
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
 
 1. Upload one or more text PDFs. Each file has its own 10 MB and 100 page limit. A file previously used only for caching needs one upload to save its original.
 2. Choose **Close PDF** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
-3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. Ask chats remain temporary.
+3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. In **Ask**, the most recently updated chat opens automatically. Use the chat menu to switch conversations. Choose **Rename** to edit the saved title. Press Enter to save or Escape to cancel. Removing a name with × temporarily excludes it from follow-up context. Reopening the conversation restores context from the saved answer. **New chat** starts a blank conversation and saves it after the first response. **Delete chat** removes only that conversation after confirmation. Deleting a PDF removes all chats involving it.
 4. Uploading identical bytes under another name opens the existing entry. Different contents with the same name create separate entries.
 5. **Delete** requires confirmation and removes the original and metadata from this library and matching Project Lens vectors in the configured Chroma directory. Copies already open in another tab can remain visible until refreshed.
 
@@ -92,7 +92,11 @@ Group search ranks passages within each PDF and interleaves them, keeping up to 
 
 With the library enabled, send a list of saved IDs in `document_ids` to `/ask` or `/compare`. Omit `document_id` when sending the list. For history routes, join the sorted unique IDs with `~`. Removing any member deletes the comparison histories of groups containing it.
 
-The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals and metadata. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
+**Find chat** searches saved titles, original questions, rewritten searches and answers for the current PDF selection. Enter a word or phrase and select a result to open the conversation. Matching ignores case and treats punctuation literally. Retrieved passages are excluded. Searches run locally without calling Ollama.
+
+**Export chat** downloads the open conversation as Markdown for reading or JSON for further analysis. Each turn includes the question, answer, timestamp, response duration, model when available, and numbered source references. Markdown shows the search wording when it changed. JSON keeps both wordings. The download omits raw source passages, but answers may quote sensitive text. Deleting a chat leaves downloaded files in place.
+
+The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals, metadata, comparisons and chats, including questions, rewritten searches, model responses, source passages and timestamps. Anyone with server access can read or delete these chats. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
 
 ### Reuse PDF embeddings without saving originals
 
@@ -143,6 +147,22 @@ The [Millhaven evaluation](#millhaven-audit--v23) records the results from this 
 
 ## Evaluation results
 
+### Follow-up questions in PDF Ask (v2.6 preview)
+
+Ask who held a role. If the answer includes a full name that also appears in a cited passage, try “When did she join?” Check the expanded question above the input. Choose **Use original wording** to skip the substitution. When several names match, choosing a name submits the rewritten question immediately. With two names you can also choose **Both people**.
+
+Each question runs a fresh search against the active PDFs. Reopening a saved chat reconstructs follow-up names from cited passages. Previous answers are never added to the search index. Starting a new chat resets context. Demo and temporary sessions have no saved history. **Compare this question** copies the expanded wording. The comparison endpoint and direct API calls stay independent.
+
+When there is no previous person, the Ask interface first searches the selected PDFs without generation. It suggests names from retrieved passages, with document labels, or asks you to add a name. Even a single suggestion needs confirmation. This lookup creates no chat entry. To bypass clarification, choose **Use original wording** and press Ask again.
+
+This version handles one English pronoun (he, she, his, him, her, they, them, their) using simple patterns. It can mistake an organization for a person or miss a name. Check the preview, particularly for possessives. It does not infer gender, remember older topics or resolve “it” or multiple pronouns together. Run the optional browser logic tests with `node --test ask_context.test.cjs`.
+
+### v2.6 conversational memory
+
+The Ask interface passed **38 of 38** scripted routing cases. For example, when two people could match a pronoun, the interface offers a choice. Choosing Rosa Diaz changes “When did she become permanent manager?” to “When did Rosa Diaz become permanent manager?” The app searches the selected PDFs again.
+
+In a separate live test, each model received the same two fictional passages and five questions. Both pipelines returned the four expected answers with citations and declined the salary question. Three of the eight supported responses came from recovered excerpts. See the [results and limitations](RELEASE-v2.6.0.md#evaluation) for the breakdown.
+
 ### v2.5 development benchmark
 
 The [hard suite](BENCHMARK.md#v25-development-results) uses four synthetic PDFs with overlapping facts. Both models received the same retrieved passages. The app checked citations and could retry or return a source excerpt.
@@ -186,6 +206,30 @@ A manual run used 15 questions about an NVIDIA report and 15 about an Anthropic 
 The sample reports are outside the repository. These observations describe answers against their text. To evaluate your own documents, follow the [evaluation guide](EVALUATION.md) and include questions with no supported answer.
 
 ## Architecture
+
+### How a saved follow-up works
+
+The browser uses names supported by the previous turn’s citations to clarify a question. The selected PDFs supply the evidence for the new answer. Compare runs independently.
+
+```mermaid
+flowchart TD
+    DB["SQLite chats for this PDF selection"] -->|Reopen| C["Restore names from cited evidence"]
+    C --> Q{"Does the question need a name?"}
+    Q -->|No| R["Search selected PDFs"]
+    Q -->|One clear match| W["Rewrite the question with the name"]
+    Q -->|Several matches| U["Ask the user to choose"]
+    Q -->|No context| L["Look up candidates in PDF passages"]
+    L -->|Candidates found| U
+    L -->|No candidates| O["Keep original wording"]
+    U -->|Choose names| W
+    U -->|Keep wording| O
+    W --> R
+    O --> R
+    R --> A["Return a supported answer, excerpt, search results or abstention"]
+    A -->|Save turn and sources| DB
+```
+
+### Retrieval and model comparison
 
 **Stack** · Python 3.12, FastAPI, pypdf, scikit-learn, NumPy, ChromaDB, Ollama, HTML, CSS, JavaScript and Docker.
 
@@ -236,6 +280,11 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
+| `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
+| `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |
+| `POST /documents/{key}/chats/search` | Send a JSON `query` (1–200 characters) to find matching chat titles and IDs for this exact selection. |
+| `PATCH /documents/{key}/chats/{chat_id}` | Rename a chat with a nonblank JSON `title` of 1–90 characters. |
+| `DELETE /documents/{key}/chats/{chat_id}` | Delete one chat and return the latest remaining conversation. |
 | `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
 | `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
 | `GET /documents` | Return library availability and saved document metadata. |
@@ -267,5 +316,23 @@ The tests cover [PDF arithmetic](test_pdf_math.py), [table extraction and citati
 
 - Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
 - Use one server worker. The process keeps up to four document indexes in memory. The document library can reopen indexes evicted from memory. Restarting clears active document sessions. An optional ChromaDB cache preserves PDF embeddings. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
-- Questions are independent even when previous messages remain visible. Refreshing or changing sources clears Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes the current selection’s history. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
+- PDF Ask can resolve a single English personal pronoun using names from the last cited answer. Compare runs remain independent. Reopen the exact saved PDF selection after a refresh to resume Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes only the current selection’s comparisons. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
 - Keep the service on localhost. It has no authentication or rate limiting. When enabled, embeddings and generation send text to the configured Ollama host.
+
+### Conversational memory benchmark
+
+Run `node benchmark_memory.cjs --output /tmp/lens-memory.json` from the repository root. Node runs the Ask form logic from the local index.html in a simulated browser with synthetic saved turns, cited passages and stubbed requests. No Ollama, saved library, PDFs or network connection are required. The optional output file contains every fixture, expected action, observed action and pass flag.
+
+Each case counts once. The benchmark checks the outgoing question, a clarification with the expected choices, or a search without generation for possible names. It also checks the original wording and chat ID on generated requests. “Unsupported context” checks that unusable previous answers cannot supply a name. “Independent” includes wording intentionally left unchanged. Isolation cases simulate clearing or restoring a conversation and removing a name. The benchmark prints mismatches as results and exits nonzero on execution errors. It measures routing on these examples only. It does not score factual answers, model abstention, retrieval quality or database persistence.
+
+### Role history and salary follow-ups
+
+For a question like “Who held the position before Rosa Diaz?”, Ask can quote the interim appointment directly when a passage pairs it with the named permanent appointment in adjacent sentences. Each requested name must have one unambiguous match. This is a limited wording heuristic. It does not establish an exact handover date or prove that there were no intervening appointments. The interface labels this path separately from model answers. Generated responses also receive a check for conflicting interim role claims. The salary message describes what the app could verify from retrieved evidence.
+
+Run `python benchmark_roles.py --output /tmp/lens-roles.json` with both Ollama models installed. This uses the Compare generation path and five already-resolved questions per model, with identical synthetic passages. It bypasses retrieval, chat history and the direct Ask shortcut so model behavior can be reviewed separately. Compare each answer against the expected facts and source IDs, including any extra claims. An unavailable model is a failed run. Use the Node benchmark above for conversational routing.
+
+### Recovering explicit role evidence
+
+Ask and Compare can fall back to quoted passages after validation rejects an answer or a response leaves out an appointment. Recovery recognizes simple two-part names and explicit interim, temporary, acting or permanent manager/director statements. A named role must have a unique match. A general permanent appointment question needs one clear appointment per represented document. The check is limited to retrieved passages and supported wording. It cannot resolve every possible conflict. Salary questions are outside the recovery rules.
+
+To replay a saved role report, run `python benchmark_roles.py --replay /tmp/lens-roles-after.json --output /tmp/lens-roles-replay.json`. This reapplies recovery to saved final responses with the same passages. It keeps the original response times and makes no new model calls. Use a separate output path. For a fresh run, omit `--replay` and its argument. Counts separate generated responses, recovered excerpts and abstentions. These counts describe how answers were produced. Review each claim and its citations before scoring correctness.

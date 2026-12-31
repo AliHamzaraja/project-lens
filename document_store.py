@@ -41,6 +41,15 @@ class Library:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL,
                     payload TEXT NOT NULL)""")
                 db.execute("CREATE INDEX IF NOT EXISTS by_group ON group_comparisons(document_id,id)")
+                db.execute("""CREATE TABLE IF NOT EXISTS chats (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, selection TEXT NOT NULL,
+                    title TEXT NOT NULL, updated TEXT NOT NULL)""")
+                db.execute("CREATE INDEX IF NOT EXISTS chat_selection ON chats(selection,updated)")
+                db.execute("""CREATE TABLE IF NOT EXISTS chat_turns (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+                    payload TEXT NOT NULL)""")
+                db.execute("CREATE INDEX IF NOT EXISTS turns_by_chat ON chat_turns(chat_id,id)")
                 yield db
         except (sqlite3.Error, OSError) as exc:
             raise HTTPException(503, "Check the document library folder and its permissions.") from exc
@@ -116,6 +125,8 @@ class Library:
                 vector_store.remove_document(self.vectors, row["digest"])
             db.execute("DELETE FROM group_comparisons WHERE instr('~'||document_id||'~', ?) > 0",
                        ("~" + key + "~",))
+            db.execute("DELETE FROM chats WHERE instr('~'||selection||'~', ?) > 0",
+                       ("~" + key + "~",))
             db.execute("DELETE FROM documents WHERE document_id=?", (key,))
             db.commit()
             pdf_search.forget(key)
@@ -171,3 +182,74 @@ class Library:
         with self.lock, self.database() as db:
             self.check_document(db, key)
             db.execute(f"DELETE FROM {table} WHERE document_id=?", (key,))
+
+    @staticmethod
+    def chat_key(key):
+        return "~".join(sorted(set(key.split("~"))))
+
+    def save_turn(self, key, chat_id, turn):
+        key = self.chat_key(key)
+        with self.lock, self.database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.check_document(db, key)
+            now = datetime.now(timezone.utc).isoformat()
+            if chat_id is None:
+                chat_id = db.execute(
+                    "INSERT INTO chats(selection,title,updated) VALUES(?,?,?)",
+                    (key, turn["original"][:90], now)).lastrowid
+            elif not db.execute("UPDATE chats SET updated=? WHERE selection=? AND id=?",
+                                (now, key, chat_id)).rowcount:
+                raise HTTPException(404, "Chat unavailable. Reopen the PDF selection.")
+            turn["at"] = now
+            db.execute("INSERT INTO chat_turns(chat_id,payload) VALUES(?,?)",
+                       (chat_id, json.dumps(turn, allow_nan=False)))
+            return dict(db.execute("SELECT id,title,updated FROM chats WHERE id=?",
+                                   (chat_id,)).fetchone())
+
+    def chats(self, key, chat_id=None, *, delete=False):
+        key = self.chat_key(key)
+        with self.lock, self.database() as db:
+            db.execute("BEGIN IMMEDIATE" if delete else "BEGIN")
+            self.check_document(db, key)
+            if delete:
+                if not db.execute("DELETE FROM chats WHERE selection=? AND id=?",
+                                  (key, chat_id)).rowcount:
+                    raise HTTPException(404, "Chat unavailable.")
+                chat_id = None
+            items = [dict(r) for r in db.execute(
+                "SELECT id,title,updated FROM chats WHERE selection=? ORDER BY updated DESC,id DESC",
+                (key,))]
+            if chat_id is None:
+                chat_id = items[0]["id"] if items else None
+            elif not any(r["id"] == chat_id for r in items):
+                raise HTTPException(404, "Chat unavailable.")
+            turns = [json.loads(r[0]) for r in db.execute(
+                "SELECT payload FROM chat_turns WHERE chat_id=? ORDER BY id", (chat_id,))]
+            return dict(chats=items, active=chat_id, turns=turns)
+
+    def rename_chat(self, key, chat_id, title):
+        with self.lock, self.database() as db:
+            if not db.execute("UPDATE chats SET title=? WHERE selection=? AND id=?",
+                              (title, self.chat_key(key), chat_id)).rowcount:
+                raise HTTPException(404, "Chat unavailable.")
+            return dict(title=title)
+
+    def search_chats(self, key, query):
+        """Match visible conversation fields, excluding retrieved passage text."""
+        key = self.chat_key(key)
+        needle = query.strip().casefold()
+        with self.database() as db:
+            db.execute("BEGIN")
+            self.check_document(db, key)
+            db.create_function("matches_text", 1, lambda s: needle in (s or "").casefold())
+            rows = db.execute("""
+                SELECT id, title, updated FROM chats AS c
+                WHERE selection=? AND (matches_text(title) OR EXISTS (
+                    SELECT 1 FROM chat_turns AS t WHERE t.chat_id=c.id AND (
+                        matches_text(json_extract(payload,'$.original')) OR
+                        matches_text(json_extract(payload,'$.search')) OR
+                        matches_text(json_extract(payload,'$.data.answer'))
+                    )
+                )) ORDER BY updated DESC, id DESC
+            """, (key,))
+            return [dict(row) for row in rows]

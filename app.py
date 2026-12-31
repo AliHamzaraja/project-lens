@@ -126,10 +126,15 @@ def pdf_references(text):
 def answer_with_model(query, hits):
     model = query.chat_model or CHAT
     if hits and "page" in hits[0]:
+        if not hits[0].get("incomplete_group"):
+            roles = pdf_evidence.predecessor_evidence(query.question, hits)
+            if roles:
+                return dict(mode="extractive", reason="role_evidence", answer=roles, sources=hits)
         opening = pdf_group.opening_check(query.question, hits)
         if opening:
             return dict(mode="calculated", reason="opening", answer=opening["answer"], sources=hits)
     result = generate(query.question, hits, model)
+    result = pdf_evidence.recover_roles(query.question, hits, result)
     if result["mode"] == "abstained" and "delay_mismatch" in (result.get("reason"), result.get("retry_reason")):
         _, source, quote = pdf_evidence.delay_evidence(query.question, hits)
         result.update(mode="extractive", answer=f'From the report — “{pdf_references(quote)}” [{source}]')
@@ -472,6 +477,9 @@ def generate(question, hits, model=CHAT, automatic=False):
             cited = [hits[int(n)-1]["text"] for n in refs]
             if not supported_details(answer, cited):
                 failure = "unsupported_number_or_quote"
+            elif not focus and pdf_evidence.interim_conflict(
+                    answer, [hits[int(n)-1] for n in refs]):
+                failure = "role_history_conflict"
             elif not covers_roles(question, answer, " ".join(cited)):
                 failure = "incomplete_roles"
             elif focus and ("1" not in refs or not matches_focus(answer, focus)):
@@ -523,7 +531,8 @@ def generate(question, hits, model=CHAT, automatic=False):
                 alternatives = [p for i, p in enumerate(passages, 1) if str(i) in retry_sources]
                 messages[1]["content"] = "Evidence:\n" + "\n".join(alternatives) + "\nQuestion: " + question
             messages[0]["content"] += (
-                " Give only the requested appointee and citation. Omit previous role history."
+                " Check who actually held each role. Distinguish interim from permanent staff."
+                " Give only the requested people, with a separate citation per file. If uncertain, return UNKNOWN."
                 if failure == "role_history_conflict" else
                 " Cite the passage stating the reason, not just the event. Return UNKNOWN if uncertain.")
             continue
@@ -807,6 +816,13 @@ def delete_document(key: str):
     return {"removed": True}
 
 
+def salary_notice(question):
+    match = re.fullmatch(r"(?i:what (?:was|is)) ([^\W\d_][\w’' -]{1,75})[’']s "
+                         r"(?i:(annual )?salary)[?.]?", question.strip())
+    if match:
+        return f"I couldn't verify {match[1]}’s {match[2] or ''}salary from the selected documents."
+
+
 def ask_pdf(query):
     doc = active_pdf(query.document_id)
     unknown = "I couldn't find enough evidence in this PDF."
@@ -816,7 +832,7 @@ def ask_pdf(query):
         raise HTTPException(503, "Embedding service unavailable.")
     if isinstance(doc, PdfGroup):
         if not hits:
-            return dict(mode="abstained", answer="No matching passages in the selected PDFs.", sources=[])
+            return dict(mode="abstained", answer=salary_notice(query.question) or "No matching passages in the selected PDFs.", sources=[])
         result = dict(mode="search", answer="Matching PDF passages", sources=hits)
         if query.generate:
             try:
@@ -831,12 +847,16 @@ def ask_pdf(query):
             except (httpx.HTTPError, KeyError, ValueError, TypeError):
                 result = dict(mode="offline", answer="Model unavailable. Showing evidence.", sources=hits)
             if result["mode"] == "abstained":
+                salary = salary_notice(query.question)
+                if salary:
+                    result["answer"] = salary
+                    return result
                 result["answer"] = "Could not verify an answer across the selected PDFs."
         if doc.missing:
             result["answer"] += " No matching passages in " + ", ".join(doc.missing) + "."
         return result
     if not hits:
-        return dict(mode="abstained", answer=unknown, sources=[])
+        return dict(mode="abstained", answer=salary_notice(query.question) or unknown, sources=[])
     if not query.generate:
         return dict(mode="search", answer="Matching PDF passages", sources=hits)
     calc = pdf_math.calculate(query.question, hits)
@@ -858,7 +878,7 @@ def ask_pdf(query):
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         return dict(mode="offline", answer="Local generator unavailable. Showing PDF passages.", sources=hits)
     if result["mode"] == "abstained":
-        result["answer"] = ("I found related text but couldn't verify the citations. See the passages below."
+        result["answer"] = salary_notice(query.question) or ("I found related text but couldn't verify the citations. See the passages below."
                             if result.get("reason") == "citation_error" else
                             "I found related text but couldn't confirm an answer. See the passages below.")
     return result
@@ -881,9 +901,11 @@ def run_model(question, hits, model, automatic=False):
     start = perf_counter()
     try:
         row = generate(question, hits, model, automatic)
+        row = pdf_evidence.recover_roles(question, hits, row)
         row.pop("sources")
         if row["mode"] == "abstained":
             row["answer"] = {
+                "role_history_conflict": "The cited passages did not support the roles assigned to each person.",
                 "document_conflict": "The answer named a different document than its citation.",
                 "appointment_citation": "I could not verify the permanent appointment from the cited passage.",
                 "ambiguous_count": "I could not identify a unique report for that figure and reporting stage.",
@@ -1002,3 +1024,54 @@ def rate_comparison(key: str, entry: int, value: Rating):
 def clear_comparisons(key: str):
     saved_library().clear_history(key)
     return {"cleared": True}
+
+
+class ChatQuery(Query):
+    original: str = Field(min_length=2, max_length=500, pattern=r"\S")
+    chat_id: int | None = Field(default=None, gt=0, le=9223372036854775807)
+
+
+@app.post("/chat")
+def chat_turn(query: ChatQuery, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    library = saved_library()
+    if not query.document_id:
+        raise HTTPException(422, "Choose a saved PDF first.")
+    # Generate outside the write transaction. Only the current query goes to retrieval.
+    started = perf_counter()
+    result = ask_pdf(query)
+    turn = dict(original=query.original, search=query.question, data=result,
+                seconds=round(perf_counter() - started, 2))
+    summary = library.save_turn(query.document_id, query.chat_id, turn)
+    return dict(chat=summary, turn=turn)
+
+
+@app.get("/documents/{key}/chats")
+def read_chats(key: str, response: Response, chat_id: int | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    return saved_library().chats(key, chat_id)
+
+
+@app.delete("/documents/{key}/chats/{chat_id}")
+def delete_chat(key: str, chat_id: int, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return saved_library().chats(key, chat_id, delete=True)
+
+
+class ChatTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=90, pattern=r"\S")
+
+
+@app.patch("/documents/{key}/chats/{chat_id}")
+def rename_chat(key: str, chat_id: int, value: ChatTitle):
+    return saved_library().rename_chat(key, chat_id, " ".join(value.title.split()))
+
+
+class ChatSearch(BaseModel):
+    query: str = Field(min_length=1, max_length=200, pattern=r"\S")
+
+
+@app.post("/documents/{key}/chats/search")
+def search_chats(key: str, value: ChatSearch, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return saved_library().search_chats(key, value.query)

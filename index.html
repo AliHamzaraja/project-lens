@@ -47,6 +47,23 @@ h1{margin:7px 0 6px;font:normal clamp(32px,4.1vw,49px)/1.14 Georgia,serif;letter
 .icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:var(--pale);color:var(--green)}
 .link{border:0;background:transparent;color:var(--green);padding:7px}
 #notice{color:#94411d;margin-top:10px}
+#historyPanel{margin:0 0 16px}
+#historyQuery{width:100%;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:white}
+#historyQuery:focus{outline:2px solid var(--green);outline-offset:2px}
+#historyMatches{max-height:230px;overflow:auto;font-size:14px;color:var(--sub)}
+#historyMatches button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid #dbe6df}
+#historyMatches button:hover{background:#eaf6f1}
+#chatTools:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 18px}
+.chatChoice{position:relative;display:flex;align-items:center;flex:1 1 100%;min-width:0;gap:12px;padding:12px 16px;background:white;border:1px solid #bfd4cc;border-radius:11px;color:#174c44}
+.chatChoice:hover{background:#eef7f2}
+.chatChoice:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.chatChoice::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);flex:none}
+#pickerTitle{flex:1;overflow-wrap:anywhere;font-weight:650}
+#pickerTime{font-size:13px;color:var(--sub)}
+#chatTools #chatPicker{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#chatTools #newChat{margin-left:auto}
+#historyPanel small{display:block;color:var(--sub);margin-bottom:8px}
+#deleteChat{color:#943636}
 #chat{max-width:840px;margin:22px auto 0}
 h2,h3,p{margin:0}
 h2{font-size:20px;letter-spacing:-.5px}
@@ -55,6 +72,26 @@ h3{font-size:16px;letter-spacing:-.2px}
 #suggestions button{text-align:left;border-radius:14px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 #suggestions small{display:block;color:var(--green);margin-bottom:4px;font-size:12px}
 #suggestions b{font-size:20px;color:var(--green);font-weight:400}
+#contextBar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:8px 10px;border-radius:10px;background:#edf7f2;font-size:14px;overflow-wrap:anywhere;max-height:24vh;overflow:auto}
+#contextBar{gap:7px;margin:4px 0 8px;max-height:31vh}
+#contextBar .person,#contextBar .subject{background:white;border:1px solid #bcd8ce;color:#114f47}
+#contextBar .person{flex:1 1 145px;text-align:left;min-width:0;padding:9px 13px;border-radius:12px}
+#contextBar .person small{display:block;font-size:12px;color:#48665f;font-weight:450}
+#contextBar .subject{border-radius:30px;padding:4px 11px;font-size:13px}
+#contextBar .subject:hover,#contextBar .person:hover{border-color:#207465;background:#f8fffc}
+#contextBar .both{background:#dcf0e8;border-color:#c6e3d7;color:#144c44}
+#contextBar .link{margin-left:auto;font-size:13px;color:#425e57;text-decoration:underline;text-underline-offset:3px}
+#contextBar .chooseTitle{flex-basis:100%;font-weight:650}
+#renamePanel:not([hidden]){display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
+#renamePanel input{min-width:0;flex:1 1 180px;padding:10px;border:1px solid #91b8af;border-radius:10px}
+@media(max-width:600px){#chatTools:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.chatChoice{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+.chatChoice::after{grid-area:1/2/3/3}
+#chatTools #newChat{margin:0;grid-column:1/-1;grid-row:2}
+#chatTools button,#chatTools #exportChat{font-size:13px;min-height:44px;padding:7px}
+#chatTools #exportChat{padding-right:28px;background-position:right 5px center}#contextBar .person{flex-basis:110px}}
+#contextBar[hidden]{display:none}
+.contextUsed{color:var(--green);font-size:14px;margin-bottom:10px;overflow-wrap:anywhere}
 .composer{position:sticky;bottom:0;background:linear-gradient(transparent,var(--paper) 14px);padding:14px 0 16px}
 form{border-radius:18px;background:white;border:1px solid #bed0ca;padding:12px 16px;box-shadow:0 7px 24px #1837310a}
 form:focus-within{border-color:#599e8b;box-shadow:0 0 0 3px #cce6dc}
@@ -80,8 +117,8 @@ select:disabled{opacity:.6;cursor:default;box-shadow:none}
 @media(prefers-reduced-motion:reduce){select{transition:none}}
 .options label{display:flex;gap:6px;align-items:center;font-size:13px}
 input[type=checkbox]{accent-color:var(--green);width:16px;height:16px}
-.turn{padding:16px 0;overflow-wrap:anywhere}
-.question{background:#15544e;color:white;max-width:86%;width:fit-content;margin:0 0 20px auto;padding:12px 18px;border-radius:19px 19px 4px 19px}
+.turn{padding:10px 0;overflow-wrap:anywhere}
+.question{background:#15544e;color:white;max-width:86%;width:fit-content;margin:0 0 12px auto;padding:12px 18px;border-radius:19px 19px 4px 19px}
 .byline{font-size:13px;color:var(--green);font-weight:650;margin-bottom:6px}
 .reply{white-space:pre-wrap;font-size:16px;line-height:1.65}
 details{padding:12px 16px;border-radius:12px;margin-top:14px}
@@ -236,7 +273,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="head"><h2>Document library <span id="libraryCount"></span></h2>
 <button id="closeDrawer" aria-label="Close library">✕</button></div>
 <button class="primary" id="addSaved">＋ Upload PDF</button>
-<label id="findBox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="findPDF" type="search" placeholder="Find a document" aria-label="Find a document"></label>
+<label id="findBox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="findPDF" type="search" placeholder="Search PDF filenames" aria-label="Search PDF filenames"></label>
 <div id="selectionBar"><label><input type="checkbox" id="selectAll">All PDFs</label>
 <button class="primary" id="applyGroup" disabled>Use selected (0)</button></div>
 <div id="savedList"></div>
@@ -271,10 +308,29 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <button hidden id="past" class="link"></button>
 <div id="chat" hidden>
 <div class="head"><h2 id="chatTitle">Explore a topic</h2><button class="link" id="reset" hidden>Clear chat</button></div>
+<div id="chatTools" hidden>
+<div class="chatChoice">
+<span id="pickerTitle" aria-hidden="true"></span><span id="pickerTime" aria-hidden="true"></span>
+<select aria-label="Saved chats for these PDFs" id="chatPicker"></select>
+</div>
+<button id="findChat" class="link" aria-controls="historyPanel" aria-expanded="false">Find chat</button>
+<select id="exportChat" aria-label="Export current chat"><option value="">Export chat</option><option value="md">Markdown (.md)</option><option value="json">JSON (.json)</option></select>
+<button id="newChat">+ New chat</button><button class="link" id="renameChat">Rename</button><button class="link" id="deleteChat">Delete chat</button>
+</div>
+<div id="historyPanel" hidden>
+<small id="chatScope">Only chats saved for this exact PDF selection appear here.</small>
+<input type="search" aria-describedby="chatScope" id="historyQuery" maxlength="200" placeholder="Search chat titles, questions and answers" aria-label="Search saved chats for these PDFs">
+<div id="historyMatches" role="region" aria-label="Matching chats" aria-live="polite"></div>
+</div>
+<div id="renamePanel" hidden>
+<input type="search" id="chatName" aria-label="Conversation name" maxlength="90" placeholder="Conversation name">
+<button class="primary" id="saveName">Save</button><button class="link" id="cancelName">Cancel</button>
+</div>
 <div id="suggestions"></div>
 <section role="log" aria-live="polite" aria-label="Conversation"></section>
 <div class="composer"><form>
 <div class="row"><input type="text" aria-label="Question" placeholder="Ask about the projects…" autocomplete="off" required maxlength="500" minlength="2"><button class="primary">Ask ↑</button></div>
+<div id="contextBar" role="status" hidden></div>
 <div class="options"><label><input type="checkbox" id="generate" checked>Generate with Ollama</label>
 <select aria-label="Chat model" id="model"><option value="qwen2.5:7b">Qwen 2.5 7B</option><option value="llama3.2:3b">Llama 3.2 3B</option></select></div>
 </form></div></div>
@@ -310,7 +366,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <p>Relevance is a similarity score, not a probability. Comparison skips direct heading and calculator shortcuts. Library PDFs keep comparisons until you clear them or delete the PDF. Demo and temporary results stay in this tab.</p></details>
 </div>
 </div>
-<footer><p id="sessionHint" hidden>Each question is independent. Changing sources clears this session. Export before leaving. CSV files include source text.</p>
+<footer><p id="sessionHint" hidden>PDF follow-ups can use names from the last cited answer. Changing sources clears this session. Export before leaving. CSV files include source text.</p>
 Built by Ali Hamza &nbsp; · &nbsp; <a href="https://github.com/AliHamzaraja/project-lens" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
 </main></div>
 <script>
@@ -330,10 +386,13 @@ modelPicker.onchange=()=>{
 function labelFor(data){
   const name=modelNames[data.chat_model]||data.chat_model;
   if(data.reason==='table_excerpt')return 'PDF table · no model used';
+  if(data.recovery_reason)return 'Recovered PDF excerpt';
+  if(data.reason==='role_evidence')return 'PDF role summary · no model used';
   if(data.reason==='exact_heading')return 'PDF excerpt · no model used';
   if(data.mode==='calculated')return 'Calculated · no model used';
   if(data.mode==='offline')return 'Ollama unavailable';
   if(data.mode==='unavailable')return 'Search unavailable';
+  if(data.mode==='abstained'&&!data.sources?.length)return 'No matching passages';
   if(!name)return 'Search only';
   if(data.mode==='extractive')return name+' · selected excerpt';
   if(data.mode==='generated')return name;
@@ -344,7 +403,8 @@ const urls=new Map();
 const sourcePayload=()=>doc?.ids?{document_ids:doc.ids}:{document_id:doc?.document_id??null};
 function busy(value){
   for(const el of [pick,clearPDF,$('#upload'),$('#demo'),$('form button'),$('#run'),$('#reset'),$('#discard'),...document.querySelectorAll('#suggestions button')]) el.disabled=value;
-  locked=value;$("#discard").disabled=value||!runs.length;
+  for(const control of document.querySelectorAll('#chatTools button,#chatPicker,#exportChat,#historyQuery,#historyMatches button'))control.disabled=value;
+  locked=value;if(!value)previewContext();$("#discard").disabled=value||!runs.length;
 }
 async function request(url,options){
   const response=await fetch(url,options);
@@ -355,6 +415,7 @@ async function request(url,options){
 const historyURL=key=>'/documents/'+encodeURIComponent(key)+'/comparisons';
 async function showSource(next,localFile,demo=false){
   const past=next?.saved?await request(historyURL(next.document_id),{cache:'no-store'}):[];
+  const saved=next?.saved?await request(chatURL(next.document_id),{cache:'no-store'}):null;
   demoMode=demo;
   seq++;
   for(const url of urls.values())URL.revokeObjectURL(url);
@@ -367,15 +428,16 @@ async function showSource(next,localFile,demo=false){
   blobURL=localFile?URL.createObjectURL(localFile):null;
   doc=next; out.textContent='';input.value='';
   resetSession();
+  restoreChats(saved);
   $('#resultsTitle').textContent=doc?.saved?'Comparison history':'Session results';
-  $('#sessionHint').textContent=doc?.saved?'Comparisons are saved for this exact selection. Ask chats are temporary. CSV exports include source text.':'Each question is independent. Changing sources clears this session. CSV exports include source text.';
+  $('#sessionHint').textContent=doc?.saved?'Chats and comparisons are saved locally for this exact selection. CSV exports include source text.':'Changing sources clears this session. CSV exports include source text.';
   for(const data of past){runs.push(data);displayRun(data)}
   summary();
   clearPDF.hidden=!doc&&!demoMode;
   clearPDF.textContent=demoMode?'Exit demo':doc?.ids?'Close selection':doc?.saved?'Close PDF':'Remove PDF';
   $('#source').textContent=doc?doc.name:'Demo · Project notes';
   const cacheLabel={saved:' · Embeddings saved locally',reused:' · Saved embeddings reused'};
-  $('#meta').textContent=doc?doc.pages+' pages · '+doc.chunks+' passages'+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
+  $('#meta').textContent=doc?doc.pages+(doc.pages===1?' page':' pages')+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
   pick.textContent=doc&&!doc.saved?'Replace PDF':'Upload PDF ↑';
   input.placeholder=doc?.ids?'Ask about the selected PDFs…':doc?'Ask a question about this document…':'Ask about the demo notes…';
   switchView(comparing);
@@ -473,7 +535,8 @@ function block(tag, className, text){
   return el;
 }
 function sourceName(s){
-  return (s.filename||s.title||'Document').replace(/\.pdf$/i,'').replace(/_/g,' ');
+  const title=(s.title||'').replace(/(?:\s*·\s*Page\s+\d+)+\s*$/i,'');
+  return (s.filename||title||'Document').replace(/\.pdf$/i,'').replace(/_/g,' ');
 }
 function presentSources(node,sources,cards,group){
   const raw=node.textContent.replace(/^(yes|no|not established|unclear)[.,]?\s*(\[\d+\])\.?\s+([^[]+)$/i,
@@ -567,6 +630,319 @@ function showPassages(turn, data){
   for(const node of turn.querySelectorAll('.reply,.calculationLine'))presentSources(node,data.sources,cards,group);
   turn.append(group);
 }
+// Only cited names can influence a new search.
+function citedNames(data, previous=''){
+  if(!['generated','extractive'].includes(data.mode))return [];
+  const normalize=value=>value.normalize('NFC').replace(/\s+/g,' ').trim();
+  const answer=normalize(data.answer||'');
+  const evidence=Array.from(answer.matchAll(/\[(\d+)\]/g),m=>data.sources?.[Number(m[1])-1]?.text||'');
+  const words=text=>' '+normalize(text).replace(/[’']s\b/g,'').replace(/[^\p{L}\p{N}'’-]+/gu,' ')+' ';
+  const passages=evidence.map(words);
+  const hasName=name=>passages.some(text=>text.includes(words(name)));
+  return personNames(answer,data.sources,hasName,previous);
+}
+function personNames(answer,sources,hasName,previous){
+  const names=new Set();
+  const phrase=/(?<![\p{L}\p{M}\p{N}_])\p{Lu}[\p{Ll}\p{M}]+(?:[-’']\p{Lu}?[\p{Ll}\p{M}]+)?(?: \p{Lu}[\p{Ll}\p{M}]+(?:[-’']\p{Lu}?[\p{Ll}\p{M}]+)?){1,3}(?![\p{L}\p{M}\p{N}_])/gu;
+  for(const [raw] of answer.matchAll(phrase)){
+    const name=raw.replace(/[’']s$/,'').replace(/^(?:(?:The|According|In|On|At|After|Before|During|President|Director|Manager|Interim|Permanent|Dr|Mr|Ms) )+/,'');
+    if(!name.includes(' ')||/\b(?:Report|Company|Team|Board|Committee|Office|Department|Project|Group|Inc|University|Bank|City|County|School|Lab|January|February|March|April|May|June|July|August|September|October|November|December)\b/.test(name))continue;
+    const label=name.toLowerCase();
+    if(sources.some(s=>(s.title||'').replaceAll('_',' ').toLowerCase().includes(label)))continue;
+    if(hasName(name))names.add(name);
+  }
+  if(!names.size&&previous&&hasName(previous))names.add(previous);
+  return [...names];
+}
+function resolvePerson(text,names){
+  const matches=[...text.matchAll(/\b(he|she|him|his|her|they|them|their)\b/gi)];
+  if(!names.length||matches.length!==1)return null;
+  const [m]=matches;
+  const tail=text.slice(m.index+m[0].length);
+  if(/^['’]/.test(tail)||/\p{Lu}[\p{Ll}\p{M}]+ \p{Lu}[\p{Ll}\p{M}]+/u.test(text))return null;
+  // In “hired her in June”, her is the object. Keep “her role” possessive.
+  const objectTail=/^\s+(?:in|on|at|to|from|for|by|as|during|before|after|with|about|last|yesterday|today|again)\b/i.test(tail);
+  const possessive=/^(his|their)$/i.test(m[0])||
+    (/^her$/i.test(m[0])&&/^\s+[a-z]/i.test(tail)&&!objectTail);
+  return names.map(name=>({name,query:text.slice(0,m.index)+name+(possessive?'’s':'')+tail}));
+}
+// Only suggest names found in the selected passages. Never select by gender.
+function candidatePeople(question,sources){
+  const result=new Map();
+  const role=question.match(/\b(?:become|became|appointed|named|as)\s+(?:(?:a|an|the)\s+)?([a-z-]+(?:\s+[a-z-]+){0,2})/i)?.[1]
+    .toLowerCase().split(/\s+(?:at|in|on|for|of|during)\b/)[0];
+  for(const source of sources){
+    const text=(source.text||'').normalize('NFC').replace(/\s+/g,' ');
+    for(const clause of text.split(/[.!?;]|\b(?:and|while|but|whereas)\b/i)){
+      if(role&&!clause.toLowerCase().includes(role))continue;
+      for(const name of personNames(clause,[source],()=>true,'')){
+        if(!result.has(name))result.set(name,new Set());
+        result.get(name).add(sourceName(source));
+      }
+    }
+  }
+  return result;
+}
+function needsPerson(question){
+  return !!resolvePerson(question,['person']);
+}
+// End Ask context helpers
+let subjects=[],literal=false,clarification=null,chosen=null;
+let subjectDocs=new Map();
+const contextBar=$('#contextBar');
+function previewContext(){
+  contextBar.replaceChildren();
+  contextBar.hidden=true;
+  if(!doc||locked||literal)return;
+  const text=input.value.trim();
+  if(!text&&subjects.length){
+    contextBar.hidden=false;
+    contextBar.append(block('span','','Follow-up'));
+    for(const name of subjects){
+      const chip=block('button','subject',name+' ×');
+      chip.type='button';chip.title='Remove '+name+' from this follow-up';
+      chip.onclick=()=>{subjects=subjects.filter(n=>n!==name);previewContext();input.focus()};
+      contextBar.append(chip);
+    }
+    return;
+  }
+  const found=clarification?.question===text?clarification.people:null;
+  const options=resolvePerson(text,found?[...found.keys()]:subjects);
+  if(!options&&!found)return;
+  contextBar.hidden=false;
+  const single=!found&&options.length===1;
+  const prompt=single?'Will ask “'+options[0].query+'”':
+    options?'Who do you mean?':'Who do you mean? Add a name to your question.';
+  contextBar.append(block('span',single?'':'chooseTitle',prompt));
+  const action=(label,click,style='link')=>{
+    const button=block('button',style,label);
+    button.type='button';button.onclick=click;contextBar.append(button);return button;
+  };
+  function choose(option){
+    chosen=option;
+    $('form').requestSubmit();
+    chosen=null;
+  }
+  if(!single&&options){
+    for(const option of options){
+      const labels=(found||subjectDocs).get(option.name);
+      const card=action(option.name,()=>choose(option),'person');
+      if(labels?.size)card.append(block('small','',[...labels].join(', ')));
+    }
+    if(options.length===2){
+      const pair=options.map(o=>o.name).join(' and ');
+      action('Both people',()=>choose(resolvePerson(text,[pair])[0]),'both');
+    }
+  }
+  action('Use original wording',()=>{literal=true;clarification=null;previewContext();input.focus()});
+}
+input.addEventListener('input',()=>{literal=false;clarification=null;previewContext()});
+async function clarify(question){
+  const id=++seq;
+  busy(true);
+  notice.textContent='Checking the selected PDFs for names…';
+  try{
+    const data=await request('/ask',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question,generate:false,...sourcePayload()})});
+    if(id===seq&&question===input.value.trim())
+      clarification={question,people:candidatePeople(question,data.sources||[])};
+    notice.textContent='';
+  }catch(error){notice.textContent=error.message}
+  finally{busy(false);previewContext()}
+}
+let activeChat=null,chatList=[];
+const chatURL=key=>'/documents/'+encodeURIComponent(key)+'/chats';
+function shortTime(value){
+  const date=new Date(value),today=new Date();
+  const day=date.toDateString()===today.toDateString()?{}:{
+    month:'short',day:'numeric',...(date.getFullYear()===today.getFullYear()?{}:{year:'numeric'})};
+  return date.toLocaleString(undefined,{...day,hour:'numeric',minute:'2-digit'});
+}
+let chatTurns=[], searchVersion=0, searchTimer;
+const historyField=$('#historyQuery'), matchesBox=$('#historyMatches');
+function closeHistorySearch(){
+  clearTimeout(searchTimer);
+  searchVersion++;
+  historyField.value='';
+  matchesBox.replaceChildren();
+  $('#historyPanel').hidden=true;
+  $('#findChat').setAttribute('aria-expanded','false');
+}
+$('#findChat').onclick=()=>{
+  if(!$('#historyPanel').hidden){closeHistorySearch();return}
+  $('#renamePanel').hidden=true;
+  $('#historyPanel').hidden=false;
+  $('#findChat').setAttribute('aria-expanded','true');
+  historyField.focus();
+};
+historyField.onkeydown=e=>{
+  if(e.key==='Escape'){closeHistorySearch();$('#findChat').focus()}
+};
+historyField.oninput=()=>{
+  clearTimeout(searchTimer);
+  const version=++searchVersion,query=historyField.value.trim();
+  matchesBox.textContent=query?'Searching…':'';
+  if(!query||!doc?.saved)return;
+  const url=chatURL(doc.document_id)+'/search';
+  searchTimer=setTimeout(async()=>{
+    try{
+      const hits=await request(url,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({query}),cache:'no-store'});
+      if(version!==searchVersion)return;
+      matchesBox.textContent=hits.length?'':'No matching chats for these PDFs.';
+      for(const row of hits){
+        const btn=block('button','link',row.title+' · '+shortTime(row.updated));
+        btn.onclick=()=>changeChat(row.id);
+        matchesBox.append(btn);
+      }
+    }catch(error){if(version===searchVersion)matchesBox.textContent=error.message}
+  },250);
+};
+// Export only the open conversation. Leave raw source passages and internal IDs out.
+function chatSnapshot(title,documents,turns){
+  return {title,documents,turns:turns.map(({original,search,at,seconds,data})=>({
+    question:original,search,at,seconds,model:data.chat_model||null,mode:data.mode,
+    answer:data.answer,sources:(data.sources||[]).map((s,i)=>({
+      number:i+1,document:sourceName(s),page:s.page??null
+    }))
+  }))};
+}
+function chatMarkdown(chat){
+  // Use indented code blocks for untrusted text, including links and inline HTML.
+  const literal=value=>String(value).replace(/\r\n?/g,'\n').split('\n').map(line=>'    '+line).join('\n');
+  const lines=['# Project Lens conversation',literal(chat.title),'## Documents',literal(chat.documents)];
+  chat.turns.forEach((t,i)=>{
+    lines.push('## Question '+(i+1),literal(t.question));
+    if(t.search!==t.question)lines.push('**Searched for**',literal(t.search));
+    lines.push('**Response**',literal([t.at,t.model,t.mode,t.seconds+' s'].filter(Boolean).join(' · ')),literal(t.answer));
+    if(t.sources.length)lines.push('**Retrieved sources**',literal(t.sources.map(s=>
+      '['+s.number+'] '+s.document+(s.page?' · Page '+s.page:'')).join('\n')));
+  });
+  return lines.join('\n\n')+'\n';
+}
+$('#exportChat').onchange=e=>{
+  const ext=e.target.value;
+  e.target.value='';
+  if(locked||!activeChat||!ext)return;
+  const title=chatList.find(c=>c.id===activeChat).title;
+  const chat=chatSnapshot(title,doc.name,chatTurns);
+  const json=ext==='json';
+  const file=new Blob([json?JSON.stringify(chat,null,2):chatMarkdown(chat)],
+    {type:(json?'application/json':'text/markdown')+';charset=utf-8'});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);
+  link.download='project-lens-chat-'+activeChat+'.'+ext;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+function updateChatTools(){
+  closeHistorySearch();
+  $('#findChat').hidden=!chatList.length;
+  $('#exportChat').hidden=!activeChat;
+  $('#renamePanel').hidden=true;
+  $('#renameChat').hidden=!activeChat;
+  $('#chatTools').hidden=!doc?.saved;
+  const picker=$('#chatPicker');
+  picker.replaceChildren();
+  if(!activeChat){
+    const opt=block('option','','New chat · Saved after your first question');
+    opt.value='';picker.append(opt);
+  }
+  for(const c of chatList){
+    const opt=block('option','',c.title+' · '+shortTime(c.updated));
+    opt.value=String(c.id);picker.append(opt);
+  }
+  picker.value=String(activeChat||'');
+  const current=chatList.find(c=>String(c.id)===picker.value);
+  $('#pickerTitle').textContent=current?.title||'New chat';
+  $('#pickerTime').textContent=current?shortTime(current.updated):'Saved after your first question';
+  $('#deleteChat').hidden=!activeChat;
+  $('#newChat').hidden=!activeChat;
+}
+function finishTurn(turn,reply,byline,item,previous){
+  const {data,seconds,search,at}=item;
+  byline.textContent='PROJECT LENS · '+labelFor(data)+' · '+seconds.toFixed(2)+' s'+
+    (at?' · '+shortTime(at):'');
+  reply.textContent=data.mode==='calculated'?readableSchedule(data.answer):data.answer;
+  if(doc){
+    subjects=citedNames(data,previous);
+    subjectDocs=new Map();
+    for(const name of subjects){
+      const labels=new Set();
+      for(const ref of data.answer.matchAll(/\[(\d+)\]/g)){
+        const source=data.sources[Number(ref[1])-1];
+        if(source?.title&&source.text?.replace(/\s+/g,' ').includes(name))labels.add(sourceName(source));
+      }
+      subjectDocs.set(name,labels);
+    }
+  }
+  showPassages(turn,data);
+  const again=block('button','link','Compare this question →');
+  again.onclick=()=>{switchView(true);if(!locked){clearQuestions();questions.value=search;updateCount();questions.focus()}};
+  turn.append(again);
+}
+function restoreChats(saved){
+  resetChat();
+  chatTurns=saved?.turns||[];
+  chatList=saved?.chats||[];
+  activeChat=saved?.active||null;
+  updateChatTools();
+  for(const item of saved?.turns||[]){
+    const turn=block('div','turn',''),reply=block('div','reply',''),byline=block('div','byline','');
+    turn.append(block('div','question',item.original));
+    if(item.original!==item.search)turn.append(block('div','contextUsed','Searched for “'+item.search+'”'));
+    turn.append(byline,reply);
+    const previous=resolvePerson(item.original,subjects)?.find(o=>o.query===item.search)?.name;
+    finishTurn(turn,reply,byline,item,previous);
+    out.append(turn);
+  }
+  if(activeChat)$('#chatTitle').textContent='Conversation';
+  previewContext();
+}
+async function changeChat(id,remove=false){
+  if(locked||!doc?.saved)return;
+  busy(true);notice.textContent='';
+  try{
+    const path=chatURL(doc.document_id)+(remove?'/':'?chat_id=')+id;
+    restoreChats(await request(path,{method:remove?'DELETE':'GET',cache:'no-store'}));
+  }catch(error){notice.textContent=error.message;updateChatTools()}
+  finally{busy(false)}
+}
+$('#chatPicker').onchange=e=>changeChat(e.target.value);
+$('#newChat').onclick=()=>{
+  if(locked)return;
+  restoreChats({chats:chatList});notice.textContent='';input.focus();
+};
+const nameField=$('#chatName');
+$('#renameChat').onclick=()=>{
+  if(locked||!activeChat)return;
+  closeHistorySearch();
+  nameField.value=chatList.find(c=>c.id===activeChat).title;
+  $('#renamePanel').hidden=false;nameField.select();
+};
+$('#cancelName').onclick=()=>{$('#renamePanel').hidden=true;$('#renameChat').focus()};
+nameField.onkeydown=e=>{
+  if(e.key==='Enter'||e.key==='Escape'){
+    e.preventDefault();$(e.key==='Enter'?'#saveName':'#cancelName').click();
+  }
+};
+$('#saveName').onclick=async()=>{
+  if(locked||!activeChat)return;
+  const title=nameField.value.trim();
+  if(!title){notice.textContent='Enter a conversation name.';nameField.focus();return}
+  busy(true);notice.textContent='';
+  try{
+    const data=await request(chatURL(doc.document_id)+'/'+activeChat,{
+      method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})});
+    chatList.find(c=>c.id===activeChat).title=data.title;
+    updateChatTools();$('#chatPicker').focus();
+  }catch(error){notice.textContent=error.message}
+  finally{busy(false)}
+};
+$('#deleteChat').onclick=()=>{
+  if(activeChat&&!locked&&confirm('Delete “'+chatList.find(c=>c.id===activeChat).title+'” and its messages? Your PDFs and comparisons will stay.'))
+    changeChat(activeChat,true);
+};
 function reveal(turn){
   const gap=turn.getBoundingClientRect().bottom-$('.composer').getBoundingClientRect().top+8;
   if(gap>0)window.scrollBy(0,Math.min(gap,Math.max(0,turn.getBoundingClientRect().top-16)));
@@ -576,6 +952,15 @@ $('form').onsubmit=async e=>{
   if(pick.disabled||(!doc&&!demoMode))return;
   const question=input.value.trim();
   if(question.length<2){notice.textContent='Enter at least two characters.';input.focus();return}
+  const choices=chosen?[chosen]:doc&&!literal?resolvePerson(question,subjects):null;
+  if(doc&&!literal&&!choices&&needsPerson(question)){
+    if(clarification?.question!==question)await clarify(question);
+    else previewContext();
+    return;
+  }
+  if(choices?.length>1){previewContext();contextBar.querySelector('button').focus();return}
+  const searchQuestion=choices?.[0].query||question;
+  if(searchQuestion.length>500){notice.textContent='Shorten your question to include the name within 500 characters.';return}
   const generate=generation.checked;
   const chat_model=generate?modelPicker.value:null;
   const id=++seq;
@@ -585,27 +970,34 @@ $('form').onsubmit=async e=>{
   const reply=block('div','reply pending',generate?'Searching and preparing an answer…':'Searching…');
   const byline=block('div','byline','PROJECT LENS');
   turn.append(block('div','question',question),byline,reply);
+  if(searchQuestion!==question)turn.insertBefore(block('div','contextUsed','Searched for “'+searchQuestion+'”'),byline);
   out.append(turn);
-  $('#suggestions').hidden=true;$('#reset').hidden=false;$('#chatTitle').textContent='Conversation';
+  $('#suggestions').hidden=true;$('#reset').hidden=!!doc?.saved;$('#chatTitle').textContent='Conversation';
   const started=performance.now();
+  subjects=[];literal=false;clarification=null;previewContext();
   input.value='';
   input.focus({preventScroll:true});
   reveal(turn);
   try{
-    const data=await request('/ask',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({question,generate,chat_model,...sourcePayload()})});
+    const save=!!doc?.saved;
+    const result=await request(save?'/chat':'/ask',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question:searchQuestion,generate,chat_model,...sourcePayload(),
+        ...(save?{original:question,chat_id:activeChat}:{})})});
     if(id!==seq)return;
-    byline.textContent='PROJECT LENS · '+labelFor(data)+' · '+((performance.now()-started)/1000).toFixed(2)+' s';
-    reply.textContent=data.mode==='calculated'?readableSchedule(data.answer):data.answer;
-    showPassages(turn,data);
-    const again=block('button','link','Compare this question →');
-    again.onclick=()=>{switchView(true);if(!locked){clearQuestions();questions.value=question;updateCount();questions.focus()}};
-    turn.append(again);
+    if(save){
+      chatTurns.push(result.turn);
+      activeChat=result.chat.id;
+      chatList=[result.chat,...chatList.filter(c=>c.id!==activeChat)];
+      updateChatTools();
+    }
+    finishTurn(turn,reply,byline,save?result.turn:{
+      data:result,original:question,search:searchQuestion,seconds:(performance.now()-started)/1000
+    },choices?.[0].name);
   }catch(err){
     reply.textContent='Could not complete the search. '+err.message;
   }finally{
     reply.classList.remove('pending');
-    busy(false);
+    busy(false);previewContext();
     if(turn.getBoundingClientRect().top<$('.composer').getBoundingClientRect().top)reveal(turn);
   }
 };
@@ -701,12 +1093,13 @@ $('#past').onclick=()=>{
 $('#askTab').onclick=()=>switchView(false);
 $('#compareTab').onclick=()=>switchView(true);
 function resetChat(){
+ subjects=[];literal=false;clarification=null;previewContext();
  out.replaceChildren();input.value='';$('#suggestions').hidden=!!doc;
  $('#chatTitle').textContent=doc?'Ask a question':'Explore a topic';$('#reset').hidden=true;
 }
 $('#reset').onclick=resetChat;
 function allowChange(){
- if(doc?.saved)return !out.childElementCount||confirm('Changing PDFs clears this Ask chat. Comparisons stay saved. Continue?');
+ if(doc?.saved)return true;
  return !(runs.length||out.childElementCount)||confirm('Changing the source clears chat and comparisons. Continue?');
 }
 function clearResults(){
@@ -979,7 +1372,7 @@ function filterLibrary(){
     if(!row.hidden)visible++;
   }
   $('#emptyList').hidden=visible>0;
-  $('#emptyList').textContent=savedList.children.length?'No matching documents.':'Upload a PDF to save it here.';
+  $('#emptyList').textContent=savedList.children.length?'No filenames match. To search messages, clear this filter, select your PDFs and choose Find chat.':'Upload a PDF to save it here.';
 }
 $('#findPDF').oninput=filterLibrary;
 const allPDFs=$('#selectAll'), applyGroup=$('#applyGroup');
@@ -1055,7 +1448,7 @@ async function refreshLibrary(){
     del.setAttribute('aria-label',del.title);
     del.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
     del.onclick=async()=>{
-      if(locked||!confirm('Permanently delete “'+item.name+'” and all comparisons involving this PDF, ratings and saved vectors from this library?'+(current?' This also clears the active session.':'')))return;
+      if(locked||!confirm('Permanently delete “'+item.name+'” and all chats and comparisons involving this PDF, ratings and saved vectors from this library?'+(current?' This also clears the active session.':'')))return;
       busy(true);
       try{
         await erase(item.document_id);
