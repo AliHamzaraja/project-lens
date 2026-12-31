@@ -4,7 +4,7 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[v2.6 release notes](RELEASE-v2.6.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
@@ -53,11 +53,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.5-dev .
+docker build -t project-lens:v2.6-dev .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.5-dev
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.6-dev
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -68,12 +68,12 @@ With Docker Desktop and Ollama running on your Mac, stop any other Project Lens 
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.5-dev .
+docker build -t project-lens:v2.6-dev .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.5-dev
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.6-dev
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
@@ -157,6 +157,12 @@ When there is no previous person, the Ask interface first searches the selected 
 
 This version handles one English pronoun (he, she, his, him, her, they, them, their) using simple patterns. It can mistake an organization for a person or miss a name. Check the preview, particularly for possessives. It does not infer gender, remember older topics or resolve “it” or multiple pronouns together. Run the optional browser logic tests with `node --test ask_context.test.cjs`.
 
+### v2.6 conversational memory
+
+The Ask interface passed **38 of 38** scripted routing cases. For example, when two people could match a pronoun, the interface offers a choice. Choosing Rosa Diaz changes “When did she become permanent manager?” to “When did Rosa Diaz become permanent manager?” The app searches the selected PDFs again.
+
+In a separate live test, each model received the same two fictional passages and five questions. Both pipelines returned the four expected answers with citations and declined the salary question. Three of the eight supported responses came from recovered excerpts. See the [results and limitations](RELEASE-v2.6.0.md#evaluation) for the breakdown.
+
 ### v2.5 development benchmark
 
 The [hard suite](BENCHMARK.md#v25-development-results) uses four synthetic PDFs with overlapping facts. Both models received the same retrieved passages. The app checked citations and could retry or return a source excerpt.
@@ -200,6 +206,30 @@ A manual run used 15 questions about an NVIDIA report and 15 about an Anthropic 
 The sample reports are outside the repository. These observations describe answers against their text. To evaluate your own documents, follow the [evaluation guide](EVALUATION.md) and include questions with no supported answer.
 
 ## Architecture
+
+### How a saved follow-up works
+
+The browser uses names supported by the previous turn’s citations to clarify a question. The selected PDFs supply the evidence for the new answer. Compare runs independently.
+
+```mermaid
+flowchart TD
+    DB["SQLite chats for this PDF selection"] -->|Reopen| C["Restore names from cited evidence"]
+    C --> Q{"Does the question need a name?"}
+    Q -->|No| R["Search selected PDFs"]
+    Q -->|One clear match| W["Rewrite the question with the name"]
+    Q -->|Several matches| U["Ask the user to choose"]
+    Q -->|No context| L["Look up candidates in PDF passages"]
+    L -->|Candidates found| U
+    L -->|No candidates| O["Keep original wording"]
+    U -->|Choose names| W
+    U -->|Keep wording| O
+    W --> R
+    O --> R
+    R --> A["Return a supported answer, excerpt, search results or abstention"]
+    A -->|Save turn and sources| DB
+```
+
+### Retrieval and model comparison
 
 **Stack** · Python 3.12, FastAPI, pypdf, scikit-learn, NumPy, ChromaDB, Ollama, HTML, CSS, JavaScript and Docker.
 
