@@ -10,7 +10,7 @@ import vector_store
 import numpy as np
 from fastapi import HTTPException
 from pypdf import PdfReader
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -141,6 +141,57 @@ def evidence_span(question, text):
     return None
 
 
+RRF_K = 60
+
+
+def fusion_mode():
+    mode = os.getenv("LENS_FUSION", "weighted")
+    if mode not in ("weighted", "rrf"):
+        raise ValueError("LENS_FUSION must be weighted or rrf")
+    return mode
+
+
+def reciprocal_rank_fusion(lexical, dense):
+    """Rank all chunks within one PDF. Exact ties share their best rank."""
+    def contribution(values):
+        ranks = 1 + np.searchsorted(np.sort(-values), -values)
+        return 1.0 / (RRF_K + ranks)
+
+    # Scale both first-place votes to 1 for display, preserving order.
+    return (contribution(lexical) + contribution(dense)) * ((RRF_K + 1) / 2)
+
+
+def lexical_mode():
+    mode = os.getenv("LENS_LEXICAL", "tfidf")
+    if mode not in ("tfidf", "bm25"):
+        raise ValueError("LENS_LEXICAL must be tfidf or bm25")
+    return mode
+
+
+class BM25:
+    """Sparse BM25 over one PDF. Store term weights once per document."""
+    def __init__(self, counts, k1=1.2, b=0.75):
+        n = counts.shape[0]
+        df = counts.getnnz(axis=0)
+        self.idf = np.log1p((n - df + 0.5) / (df + 0.5))
+        self.ceiling = (k1 + 1) * self.idf
+        lengths = np.asarray(counts.sum(axis=1)).ravel()
+        norm = k1 * (1 - b + b * lengths / lengths.mean())
+        weights = counts.astype(float).tocsr()
+        weights.data *= self.ceiling[weights.indices] / (
+            weights.data + np.repeat(norm, np.diff(weights.indptr)))
+        self.weights = weights
+
+    def score(self, query):
+        # Count distinct in-vocabulary query features once. The query-specific
+        # upper bound keeps lexical scores comparable with dense cosine scores.
+        cols = query.indices
+        if not len(cols):
+            return np.zeros(self.weights.shape[0])
+        raw = np.asarray(self.weights[:, cols].sum(axis=1)).ravel()
+        return raw / self.ceiling[cols].sum()
+
+
 class Document:
     def __init__(self, raw, name, embed=None, *, cache_dir=None, model=None):
         self.page_lines = {}
@@ -149,12 +200,11 @@ class Document:
         self.tables = pdf_tables.locate(tables, self.chunks)
         self.name = name
         texts = [text for _, text in self.chunks]
-        self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2),
-                                          token_pattern=TOKEN, preprocessor=normalize_terms)
-        try:
-            self.index = self.vectorizer.fit_transform(texts)
-        except ValueError as error:
-            raise HTTPException(422, "No searchable words in this document.") from error
+        self.lexical_mode = lexical_mode()
+        self.fusion = fusion_mode()
+        self.vectorizer, self.index = self._build_index(self.lexical_mode, texts)
+        self._alternate = None
+        self._index_lock = Lock()
         self.embed = embed
         self.dense = None
         self.cache_ref = None
@@ -168,6 +218,28 @@ class Document:
                     cache_dir, model, raw, self.chunks, encode)
             else:
                 self.dense = encode()
+
+    @staticmethod
+    def _build_index(mode, texts):
+        factory = CountVectorizer if mode == "bm25" else TfidfVectorizer
+        vectorizer = factory(stop_words="english", ngram_range=(1, 2),
+                                  token_pattern=TOKEN, preprocessor=normalize_terms)
+        try:
+            matrix = vectorizer.fit_transform(texts)
+            return vectorizer, BM25(matrix) if mode == "bm25" else matrix
+        except ValueError as error:
+            raise HTTPException(422, "No searchable words in this document.") from error
+
+    def _index_for(self, mode):
+        if mode == self.lexical_mode:
+            return self.vectorizer, self.index
+        if mode not in ("tfidf", "bm25"):
+            raise ValueError("Unknown keyword index")
+        # The second index shares extracted text and dense vectors with the first.
+        with self._index_lock:
+            if self._alternate is None:
+                self._alternate = self._build_index(mode, [text for _, text in self.chunks])
+            return self._alternate
 
     def section(self, question, hit):
         """Return a bounded excerpt only for an exact standalone heading in this hit."""
@@ -198,8 +270,10 @@ class Document:
             return None
         return excerpt
 
-    def search(self, question, query_embedding=None, variants="", *, grouped=False):
-        vectorizer = self.vectorizer
+    def search(self, question, query_embedding=None, variants="", *, grouped=False,
+               lexical=None, fusion=None, rank=None):
+        lexical_kind = lexical or self.lexical_mode
+        vectorizer, index = self._index_for(lexical_kind)
         terms = {t for t in vectorizer.build_analyzer()(question) if " " not in t}
         if not terms:
             return []
@@ -211,7 +285,10 @@ class Document:
             return []
 
         def similarity(text):
-            return cosine_similarity(vectorizer.transform([text]), self.index)[0]
+            query = vectorizer.transform([text])
+            if lexical_kind == "bm25":
+                return index.score(query)
+            return cosine_similarity(query, index)[0]
 
         lexical = similarity(question)
         method = "hybrid" if self.dense is not None else "keyword"
@@ -257,8 +334,15 @@ class Document:
 
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense
-            ranked = [i for i in np.argsort(-scores) if i in spans or lexical[i] >= MIN_LEXICAL]
-            limit = 10 if pdf_rank.MODE == "cross" else 3
+            if dense is not None and (fusion or self.fusion) == "rrf":
+                weighted = scores
+                scores = reciprocal_rank_fusion(lexical, dense)
+                # Break fused ties by the previous blend, then by chunk order.
+                order = np.lexsort((-weighted, -scores))
+            else:
+                order = np.argsort(-scores)
+            ranked = [i for i in order if i in spans or lexical[i] >= MIN_LEXICAL]
+            limit = 10 if (rank or pdf_rank.MODE) == "cross" else 3
             indices = sorted(ranked, key=lambda i: i not in spans)[:limit]
         else:
             if dense is None or dense.max() < MIN_SEMANTIC:
@@ -278,7 +362,11 @@ class Document:
                 hits[-1]["tables"] = self.tables[i]
             if i in spans:
                 hits[-1]["focus"] = spans[i]
-        return hits if grouped else pdf_rank.order(question, [hits])
+        if grouped:
+            return hits
+        if rank is None:
+            return pdf_rank.order(question, [hits])
+        return pdf_rank.order(question, [hits], rank=rank)
 
 
 def save(doc, key=None):

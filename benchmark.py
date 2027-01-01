@@ -12,6 +12,7 @@ CASES = Path(__file__).with_name("benchmark_cases.json")
 
 
 SUITES = {"original": CASES, "hard": CASES.with_name("benchmark_hard.json")}
+SUITES["unseen"] = CASES.with_name("benchmark_unseen.json")
 
 
 def load_suite(suite):
@@ -247,10 +248,15 @@ if __name__ == "__main__":
         report = rescore(json.loads(args.rescore.read_text()))
     else:
         report = run(args.k, ["qwen2.5:7b", "llama3.2:3b"] if args.models else [], args.reverse, args.suite)
+        import pdf_search
         report["config"] = {key: os.getenv(key) for key in
                             ("EMBED_MODEL", "LENS_RANK", "LENS_CHUNKS", "RERANK_MODEL")}
         report["config"].update(suite=args.suite, k=args.k, reverse=args.reverse, LENS_RANK=os.getenv("LENS_RANK", "coverage"),
-                                LENS_CHUNKS=os.getenv("LENS_CHUNKS", "sentence"))
+                                LENS_CHUNKS=os.getenv("LENS_CHUNKS", "sentence"),
+                                LENS_LEXICAL=pdf_search.lexical_mode(),
+                                LENS_FUSION=pdf_search.fusion_mode())
+        if pdf_search.fusion_mode() == "rrf" and os.getenv("EMBED_MODEL"):
+            report["config"]["rrf_k"] = pdf_search.RRF_K
     print(json.dumps(report["summary"], indent=2))
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")
