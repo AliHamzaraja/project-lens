@@ -32,6 +32,12 @@ class Library:
                     name TEXT NOT NULL, uploaded_at TEXT NOT NULL, pages INTEGER,
                     chunks INTEGER, skipped TEXT, original BLOB NOT NULL)""")
                 db.execute("PRAGMA foreign_keys=ON")
+                db.execute("""CREATE TABLE IF NOT EXISTS document_types (
+                    document_id TEXT PRIMARY KEY REFERENCES documents(document_id) ON DELETE CASCADE,
+                    label TEXT NOT NULL)""")
+                db.execute("""CREATE TABLE IF NOT EXISTS ocr_metadata (
+                    document_id TEXT PRIMARY KEY REFERENCES documents(document_id) ON DELETE CASCADE,
+                    pages TEXT NOT NULL)""")
                 db.execute("""CREATE TABLE IF NOT EXISTS comparisons (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     document_id TEXT NOT NULL REFERENCES documents(document_id) ON DELETE CASCADE,
@@ -55,15 +61,17 @@ class Library:
             raise HTTPException(503, "Check the document library folder and its permissions.") from exc
 
     @staticmethod
-    def info(row):
+    def info(row, ocr_pages, label):
         return dict(document_id=row["document_id"], name=row["name"], pages=row["pages"],
-                    chunks=row["chunks"], skipped=json.loads(row["skipped"]),
+                    document_type=label, ocr_pages=ocr_pages, chunks=row["chunks"], skipped=json.loads(row["skipped"]),
                     uploaded_at=row["uploaded_at"], saved=True)
 
     def listing(self):
         with self.database() as db:
-            return [self.info(r) for r in db.execute(
-                "SELECT document_id,name,pages,chunks,skipped,uploaded_at FROM documents ORDER BY uploaded_at DESC")]
+            pages = {r["document_id"]: json.loads(r["pages"]) for r in db.execute("SELECT * FROM ocr_metadata")}
+            return [self.info(r, pages.get(r["document_id"], []), r["label"]) for r in db.execute(
+                """SELECT document_id,name,pages,chunks,skipped,uploaded_at,label FROM documents
+                   LEFT JOIN document_types USING(document_id) ORDER BY uploaded_at DESC""")]
 
     def row(self, db, key):
         row = db.execute("SELECT * FROM documents WHERE document_id=?", (key,)).fetchone()
@@ -76,12 +84,11 @@ class Library:
             return self.row(db, key)["original"]
 
     @staticmethod
-    def refresh_count(db, row, doc):
-        count = len(doc.chunks)
-        if row["chunks"] != count:
-            db.execute("UPDATE documents SET chunks=? WHERE document_id=?",
-                       (count, row["document_id"]))
-        return count
+    def refresh_metadata(db, key, doc):
+        db.execute("UPDATE documents SET chunks=?, skipped=? WHERE document_id=?",
+                   (len(doc.chunks), json.dumps(doc.skipped), key))
+        db.execute("INSERT OR REPLACE INTO document_types VALUES(?,?)", (key, doc.document_type))
+        db.execute("INSERT OR REPLACE INTO ocr_metadata VALUES(?,?)", (key, json.dumps(doc.ocr_pages)))
 
     def add(self, raw, name, build):
         if len(raw) > pdf_search.MAX_BYTES:
@@ -91,14 +98,15 @@ class Library:
             row = db.execute("SELECT * FROM documents WHERE digest=?", (digest,)).fetchone()
             doc = build(raw, row["name"] if row else name)
             if row:
-                result = dict(self.info(row), chunks=self.refresh_count(db, row, doc))
+                key = row["document_id"]
             else:
                 key = "lib_" + token_urlsafe(24)
                 db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)",
                            (key, digest, name, datetime.now(timezone.utc).isoformat(),
                             doc.pages, len(doc.chunks), json.dumps(doc.skipped), raw))
-                db.commit()
-                result = self.info(self.row(db, key))
+            self.refresh_metadata(db, key, doc)
+            db.commit()
+            result = self.info(self.row(db, key), doc.ocr_pages, doc.document_type)
             pdf_search.save(doc, result["document_id"])
             return dict(result, duplicate=row is not None, vector_cache=doc.vector_cache)
 
@@ -112,9 +120,8 @@ class Library:
             with self.database() as db:
                 row = self.row(db, key)
             doc = build(row["original"], row["name"])
-            if row["chunks"] != len(doc.chunks):
-                with self.database() as db:
-                    self.refresh_count(db, row, doc)
+            with self.database() as db:
+                self.refresh_metadata(db, key, doc)
             pdf_search.save(doc, key)
             return doc
 

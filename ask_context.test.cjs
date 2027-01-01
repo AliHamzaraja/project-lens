@@ -156,3 +156,60 @@ test('cited accented names survive PDF normalization and explicit names bypass e
  assert.equal(resolvePerson('Did José Silva hire her?',['Maya Reed']),null);
  assert.equal(citedNames({...data,sources:[{text:'José Silvano'}]}).length,0);
 });
+
+test('coverage is separate from cited answers and old saved turns stay intact',()=>{
+ const {displayEvidence}=vm.runInNewContext(formatSource+';({displayEvidence})');
+ const old={answer:'Six tables [1]. No matching passages in Payment.png.',sources:[{}]};
+ const shown=displayEvidence(old,['Order.jpg','Payment.png']);
+ assert.equal(shown.answer,'Six tables [1].');
+ assert.equal(shown.missing[0],'Payment.png');
+ assert.equal(displayEvidence(old,['A','B']),old);
+ assert.equal(displayEvidence({...old,sources:[]},['Order.jpg','Payment.png']).answer,old.answer);
+ assert.equal(displayEvidence({...old,missing:['Payment.png']}).answer,shown.answer);
+ assert.ok(old.answer.includes('No matching'));
+});
+
+test('coverage notes survive chat export',()=>{
+ const {chatSnapshot,chatMarkdown}=vm.runInNewContext(exportCode+';({chatSnapshot,chatMarkdown})');
+ const chat=chatSnapshot('Orders','Orders',[{original:'Q',search:'Q',data:{
+   mode:'generated',answer:'Six tables [1].',missing:['Payment.png'],sources:[]}}]);
+ assert.equal(chat.turns[0].missing[0],'Payment.png');
+ assert.ok(chatMarkdown(chat).includes('Payment.png'));
+});
+
+test('lazy types update once without rebuilding the selection or changing a later document',async()=>{
+  const code=script.slice(script.indexOf('async function refreshDocumentTypes'),script.indexOf('async function refreshLibrary'));
+  const line={textContent:'1 page'},meta={textContent:'1 page'},item={document_id:'a'};
+  const box={item,checked:false,closest:()=>({querySelector:()=>({querySelector:()=>line})})};
+  let calls=0;
+  const ctx={doc:{...item},choices:()=>[box],$:()=>meta,request:async()=>{
+    calls++;
+    return {enabled:true,documents:[{document_id:'a',document_type:'Invoice'}]};
+  }};
+  const refresh=vm.runInNewContext(code+';refreshDocumentTypes',ctx);
+  const pending=refresh();
+  ctx.doc={...item};
+  await pending;
+  assert.equal(line.textContent,'1 page');
+  await refresh();
+  await refresh();
+  assert.equal(calls,2);
+  assert.equal(line.textContent,'Invoice · 1 page');
+  assert.equal(meta.textContent,line.textContent);
+  assert.equal(box.checked,false);
+});
+
+test('a summary refresh replaces a previously saved Other label',async()=>{
+  const code=script.slice(script.indexOf('async function refreshDocumentTypes'),script.indexOf('async function refreshLibrary'));
+  const item={document_id:'a',document_type:'Other'};
+  const meta={textContent:'Other · 2 pages'},line={...meta};
+  const box={item,closest:()=>({querySelector:()=>({querySelector:()=>line})})};
+  const ctx={doc:{...item},choices:()=>[box],$:()=>meta,request:async()=>({
+    enabled:true,documents:[{document_id:'a',document_type:'Mixed · Order + Invoice'}]
+  })};
+  const refresh=vm.runInNewContext(code+';refreshDocumentTypes',ctx);
+  await refresh(true);
+  await refresh(true);
+  assert.equal(line.textContent,'Mixed · Order + Invoice · 2 pages');
+  assert.equal(meta.textContent,line.textContent);
+});

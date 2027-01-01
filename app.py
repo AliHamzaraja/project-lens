@@ -9,10 +9,12 @@ from typing import Literal
 
 import httpx
 import numpy as np
+import document_summary
 import document_store
 import pdf_search
 import pdf_rank
 import lens_trace
+import pdf_ocr
 import pdf_evidence
 import pdf_group
 import pdf_math
@@ -699,7 +701,7 @@ def neural_configured():
 
 @app.get("/retrieval-options")
 def retrieval_options():
-    return dict(dense=bool(DENSE), neural=neural_configured(),
+    return dict(ocr=pdf_ocr.status(), dense=bool(DENSE), neural=neural_configured(),
                 defaults=dict(lexical=pdf_search.lexical_mode(),
                               fusion=pdf_search.fusion_mode() if DENSE else "weighted",
                               rank=pdf_rank.MODE))
@@ -836,6 +838,27 @@ def active_pdf(key):
     return LIBRARY.open(key, build_pdf) if LIBRARY else pdf_search.get(key)
 
 
+class SummaryRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    chat_model: Literal["llama3.2:3b", "qwen2.5:7b"] | None = None
+
+
+@app.post("/summary")
+def document_overview(query: SummaryRequest):
+    doc = active_pdf(query.document_id)
+
+    def select(prompt):
+        try:
+            return ollama("generate", model=query.chat_model, prompt=prompt,
+                          format="json", stream=False,
+                          options={"temperature": 0, "num_predict": 128, "num_ctx": 4096})["response"]
+        except httpx.HTTPError:
+            return None
+
+    result = document_summary.summarize(doc, select if query.chat_model else None)
+    return dict(result, filename=doc.name, image=doc.is_image, document_id=query.document_id)
+
+
 @app.get("/documents")
 def list_documents():
     return dict(enabled=bool(LIBRARY), documents=LIBRARY.listing() if LIBRARY else [])
@@ -845,20 +868,33 @@ def list_documents():
 def original_pdf(key: str):
     if not LIBRARY:
         raise HTTPException(404, "Document storage is disabled.")
-    return Response(LIBRARY.original(key), media_type="application/pdf", headers={
-        "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="document.pdf"',
+    raw = LIBRARY.original(key)
+    mime = pdf_ocr.image_type(raw) or "application/pdf"
+    extension = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf"}[mime]
+    return Response(raw, media_type=mime, headers={
+        "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="document.{extension}"',
         "X-Content-Type-Options": "nosniff"})
 
 
 @app.post("/documents")
 def upload(file: UploadFile):
     raw = file.file.read(pdf_search.MAX_BYTES + 1)
-    name = Path(file.filename or "Document.pdf").name[:120]
+    if len(raw) > pdf_search.MAX_BYTES:
+        raise HTTPException(413, "Choose a file up to 10 MB.")
+    path = Path(file.filename or "Document.pdf")
+    suffix = path.suffix.lower()
+    image = pdf_ocr.image_type(raw)
+    if image or suffix in (".jpg", ".jpeg", ".png"):
+        if not image or image != {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}.get(suffix):
+            raise HTTPException(422, "Image contents must match the JPG, JPEG or PNG extension.")
+        name = path.stem[:120-len(suffix)] + path.suffix
+    else:
+        name = path.name[:120]
     if LIBRARY:
         return LIBRARY.add(raw, name, build_pdf)
     doc = build_pdf(raw, name)
     return dict(document_id=pdf_search.save(doc), name=name, pages=doc.pages,
-                skipped=doc.skipped, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
+                document_type=doc.document_type, skipped=doc.skipped, ocr_pages=doc.ocr_pages, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
 
 
 @app.delete("/documents/{key}")
@@ -896,7 +932,7 @@ def _ask_pdf(query):
     if isinstance(doc, PdfGroup):
         if not hits:
             return dict(mode="abstained", answer=salary_notice(query.question) or "No matching passages in the selected PDFs.", sources=[])
-        result = dict(mode="search", answer="Matching PDF passages", sources=hits)
+        result = dict(mode="search", answer="Matching passages", sources=hits)
         if query.generate:
             try:
                 calc = pdf_group.schedule(query.question, hits) or pdf_group.arithmetic(query.question, hits)
@@ -916,12 +952,15 @@ def _ask_pdf(query):
                     return result
                 result["answer"] = "Could not verify an answer across the selected PDFs."
         if doc.missing:
-            result["answer"] += " No matching passages in " + ", ".join(doc.missing) + "."
+            result["missing"] = list(doc.missing)
+            # Keep the historical /ask text for API clients. Chat renders coverage separately.
+            if not isinstance(query, ChatQuery):
+                result["answer"] += " No matching passages in " + ", ".join(doc.missing) + "."
         return result
     if not hits:
         return dict(mode="abstained", answer=salary_notice(query.question) or unknown, sources=[])
     if not query.generate:
-        return dict(mode="search", answer="Matching PDF passages", sources=hits)
+        return dict(mode="search", answer="Matching passages", sources=hits)
     calc = pdf_math.calculate(query.question, hits)
     if calc:
         return dict(mode="calculated", reason="paired_counts", sources=hits,
@@ -939,7 +978,7 @@ def _ask_pdf(query):
     try:
         result = answer_with_model(query, hits)
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
-        return dict(mode="offline", answer="Local generator unavailable. Showing PDF passages.", sources=hits)
+        return dict(mode="offline", answer="Local generator unavailable. Showing passages.", sources=hits)
     if result["mode"] == "abstained":
         result["answer"] = salary_notice(query.question) or ("I found related text but couldn't verify the citations. See the passages below."
                             if result.get("reason") == "citation_error" else
