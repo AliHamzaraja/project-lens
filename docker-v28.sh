@@ -26,8 +26,8 @@ for f in config.json model.safetensors tokenizer.json tokenizer_config.json spec
     chmod 644 "$root/$f"
   fi
 done
-standard=project-lens:v2.8.0
-neural=project-lens:v2.8.0-neural
+standard=project-lens:${LENS_IMAGE_TAG:-v2.8.0}
+neural=$standard-neural
 run_neural() {
   docker run --rm -i --mount "type=bind,src=$root,dst=/model,readonly" \
     -e RERANK_MODEL=/model -e OLLAMA_URL=http://host.docker.internal:11434 \

@@ -1,14 +1,18 @@
 # Project Lens
 
-**Ask questions about one or more PDFs and compare two local language models on the same evidence.**
+**Ask questions about PDFs and images and compare two local language models on the same evidence.**
 
-Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
+Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a document, ask a question and open the cited page or image to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[v2.8 release notes](RELEASE-v2.8.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[v2.9 release notes](RELEASE-v2.9.0.md) · [OCR and evaluation](OCR_EVAL.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
 [Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24) · [Retrieval benchmark](BENCHMARK.md)
+
+## Read scans and summarize documents
+
+Enable [local English OCR](OCR_EVAL.md) for scanned PDF pages, JPEGs and PNGs. In Ask, expand **Document summary** to select [key excerpts with citations](SUMMARIES.md). Check each figure against its original page or image.
 
 ## Inspect a search
 
@@ -67,11 +71,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.8.0 .
+docker build -t project-lens:v2.9.0 .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.8.0
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.9.0
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -82,12 +86,12 @@ With Docker Desktop and Ollama running on your Mac, stop any other Project Lens 
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.8.0 .
+docker build -t project-lens:v2.9.0 .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.8.0
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.9.0
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
@@ -342,7 +346,7 @@ env -u EMBED_MODEL python -m unittest -v
 
 The tests cover [PDF arithmetic](test_pdf_math.py), [table extraction and citations](test_pdf_tables.py), [source independence](test_document_independence.py), [answer quality](test_answer_quality.py), [financial evidence checks](test_evidence.py), [portfolio answers](test_app.py), [PDF handling](test_pdf.py), [PDF retrieval](test_retrieval.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
 
-- Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. Image-only scans need OCR before upload.
+- Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. For scans and images enable [local OCR](OCR_EVAL.md).
 - Use one server worker. The process keeps up to four document indexes in memory. The document library can reopen indexes evicted from memory. Restarting clears active document sessions. An optional ChromaDB cache preserves PDF embeddings. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
 - PDF Ask can resolve a single English personal pronoun using names from the last cited answer. Compare runs remain independent. Reopen the exact saved PDF selection after a refresh to resume Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes only the current selection’s comparisons. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
 - Keep the service on localhost. It has no authentication or rate limiting. When enabled, embeddings and generation send text to the configured Ollama host.
