@@ -5,6 +5,7 @@ from threading import Lock
 import re
 import os
 import pdf_rank
+import lens_trace
 import pdf_tables
 import vector_store
 import numpy as np
@@ -205,6 +206,7 @@ class Document:
         self.vectorizer, self.index = self._build_index(self.lexical_mode, texts)
         self._alternate = None
         self._index_lock = Lock()
+        self.trace_model = model
         self.embed = embed
         self.dense = None
         self.cache_ref = None
@@ -330,7 +332,7 @@ class Document:
         # Embed the user's actual question even when no indexed term matched.
         dense = None
         if self.dense is not None:
-            dense = cosine_similarity(self.embed([question]) if query_embedding is None else query_embedding, self.dense)[0]
+            dense = cosine_similarity(lens_trace.query_vector(self.embed, self.trace_model, question) if query_embedding is None else query_embedding, self.dense)[0]
 
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense

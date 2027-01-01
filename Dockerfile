@@ -15,8 +15,8 @@ RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.or
 ENV HF_HUB_OFFLINE=1 HF_HOME=/tmp/lens-hf
 USER 10001
 RUN python -c "from sentence_transformers import CrossEncoder"
-COPY app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
+COPY lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
 
 FROM base AS standard
 USER 10001
-COPY app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
+COPY lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./

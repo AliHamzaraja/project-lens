@@ -12,6 +12,7 @@ import numpy as np
 import document_store
 import pdf_search
 import pdf_rank
+import lens_trace
 import pdf_evidence
 import pdf_group
 import pdf_math
@@ -31,6 +32,7 @@ documents = [title + " " + body for _, title, body in NOTES]
 vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
 index = vectorizer.fit_transform(documents)
 app = FastAPI(title="Project Lens")
+app.middleware("http")(lens_trace.monitor)
 UNKNOWN = "I couldn't find enough evidence in the project notes."
 
 
@@ -133,7 +135,8 @@ def answer_with_model(query, hits):
         opening = pdf_group.opening_check(query.question, hits)
         if opening:
             return dict(mode="calculated", reason="opening", answer=opening["answer"], sources=hits)
-    result = generate(query.question, hits, model)
+    with lens_trace.stage("generation"):
+        result = generate(query.question, hits, model)
     result = pdf_evidence.recover_roles(query.question, hits, result)
     if result["mode"] == "abstained" and "delay_mismatch" in (result.get("reason"), result.get("retry_reason")):
         _, source, quote = pdf_evidence.delay_evidence(query.question, hits)
@@ -703,6 +706,22 @@ def retrieval_options():
 
 
 def search_pdf(doc, question, settings):
+    state = lens_trace.current.get()
+    if state is not None:
+        state.update(lexical=settings.lexical if settings else pdf_search.lexical_mode(),
+                     fusion=(settings.fusion if settings else pdf_search.fusion_mode()) if DENSE else None,
+                     rank=settings.rank if settings else pdf_rank.MODE)
+    try:
+        with lens_trace.stage("search"):
+            hits = _search_pdf(doc, question, settings)
+        lens_trace.record(hits)
+        return hits
+    finally:
+        if state is not None:
+            state.pop("_ranks", None)
+
+
+def _search_pdf(doc, question, settings):
     if settings is None:
         return doc.search(question)
     if settings.fusion == "rrf" and not DENSE:
@@ -747,7 +766,7 @@ class PdfGroup:
         # Keep each PDF's existing hybrid ranking and interleave by rank.
         self.missing.clear()
         groups = []
-        vector = embed([question]) if DENSE else None
+        vector = lens_trace.query_vector(embed, DENSE, question) if DENSE else None
         for key in self.keys:
             passages = active_pdf(key).search(question, vector, pdf_group.expansion(question), grouped=True, **options)
             if not passages:
@@ -1011,8 +1030,9 @@ def compare(query: Comparison):
         calculation = pdf_group.opening_check(question, hits) or calculation
     policy = query.table_citation if is_cell or calculation else "not_applicable"
     if hits:
-        jobs = [comparison_pool.submit(run_model, question, hits, model, policy == "auto") for model in MODELS]
-        rows = [job.result() for job in jobs]
+        with lens_trace.stage("generation"):
+            jobs = [comparison_pool.submit(run_model, question, hits, model, policy == "auto") for model in MODELS]
+            rows = [job.result() for job in jobs]
     settings = query.retrieval
     lexical = settings.lexical if settings else pdf_search.lexical_mode()
     fusion = settings.fusion if settings else pdf_search.fusion_mode()
