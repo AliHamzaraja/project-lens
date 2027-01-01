@@ -4,11 +4,17 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[v2.6 release notes](RELEASE-v2.6.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[v2.7 release notes](RELEASE-v2.7.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
 [Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24) · [Retrieval benchmark](BENCHMARK.md)
+
+## PDF retrieval settings
+
+Select one or more PDFs and expand **Retrieval settings**. Start with TF-IDF, weighted fusion and coverage. Choose BM25 to change keyword scoring or RRF to combine ranks when embeddings are enabled. The optional neural image enables cross-encoder and evidence-aware ranking. Settings apply to new searches in Ask and Compare within this tab.
+
+[Settings and API](RETRIEVAL_UI.md) · [Docker setup and smoke tests](DOCKER-v2.7.md) · [BM25](BM25.md) · [RRF](RRF.md) · [Neural ranking](RERANK.md) · [Evidence rules](EVIDENCE_RANK.md)
 
 ## Quick start
 
@@ -53,11 +59,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.6-dev .
+docker build -t project-lens:v2.7.0 .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.6-dev
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.7.0
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -68,12 +74,12 @@ With Docker Desktop and Ollama running on your Mac, stop any other Project Lens 
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.6-dev .
+docker build -t project-lens:v2.7.0 .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.6-dev
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.7.0
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
@@ -147,7 +153,7 @@ The [Millhaven evaluation](#millhaven-audit--v23) records the results from this 
 
 ## Evaluation results
 
-### Follow-up questions in PDF Ask (v2.6 preview)
+### Follow-up questions in PDF Ask (v2.6)
 
 Ask who held a role. If the answer includes a full name that also appears in a cited passage, try “When did she join?” Check the expanded question above the input. Choose **Use original wording** to skip the substitution. When several names match, choosing a name submits the rewritten question immediately. With two names you can also choose **Both people**.
 
@@ -156,6 +162,12 @@ Each question runs a fresh search against the active PDFs. Reopening a saved cha
 When there is no previous person, the Ask interface first searches the selected PDFs without generation. It suggests names from retrieved passages, with document labels, or asks you to add a name. Even a single suggestion needs confirmation. This lookup creates no chat entry. To bypass clarification, choose **Use original wording** and press Ask again.
 
 This version handles one English pronoun (he, she, his, him, her, they, them, their) using simple patterns. It can mistake an organization for a person or miss a name. Check the preview, particularly for possessives. It does not infer gender, remember older topics or resolve “it” or multiple pronouns together. Run the optional browser logic tests with `node --test ask_context.test.cjs`.
+
+### v2.7 retrieval and answer evaluation
+
+On the [unseen suite](UNSEEN.md), coverage and evidence-aware ranking each retrieved all required pages in the first three results for 31 of 32 answerable questions. Coverage placed a relevant page first on 30 questions versus 29 for evidence-aware ranking. Median search times were 16.51 ms and 23.61 ms, respectively. Coverage remains the default.
+
+In the [paired answer evaluation](ANSWER_EVAL.md), both models reached 29/32 combined matches with coverage. Qwen had 28 generated matches and one verified excerpt. Llama had 15 generated matches and 14 verified excerpts. Each pipeline declined seven of eight unsupported questions. These checks are proxies for quality. See the [complete results and limitations](RELEASE-v2.7.0.md).
 
 ### v2.6 conversational memory
 
@@ -236,13 +248,19 @@ flowchart TD
 ```mermaid
 flowchart TD
     P["PDF upload"] --> C["Extract text and split each page"]
-    C --> R["Rank passages per selected PDF"]
+    C --> K["TF-IDF or BM25 per PDF"]
+    K --> R["Keyword scores or hybrid fusion"]
+    UI["Retrieval settings per request"] --> K
+    UI --> R
+    UI --> G
     C -->|Optional| Vectors["Chroma embedding cache"]
     Vectors --> R
     P -->|Optional| DB["SQLite document library"]
     DB -->|Reopen PDFs| C
-    R --> G["Combine evidence from selected PDFs"]
-    N["Demo notes"] --> R
+    R --> G["Interleave, use coverage or rerank with MiniLM"]
+    N["Demo notes"] --> DSearch["Demo search"]
+    DSearch --> S
+    DSearch --> M
     G -->|No match| X["Skip generation"]
     G -->|Search only| S["Show passages"]
     G -->|Ask| A{"Direct answer available?"}
@@ -256,7 +274,8 @@ flowchart TD
 ```
 
 - **Page citations** · [PDF search](pdf_search.py) uses up to 180 words per passage with 30 words of overlap. By default it looks for sentence endings between words 140 and 180. Set `LENS_CHUNKS=fixed` before starting the server to reproduce the old behavior. See the [chunking benchmark](CHUNKING.md). Windows stay on one page so each passage can link back to its source.
-- **Hybrid retrieval** · TF-IDF measures keyword overlap. With EmbeddingGemma enabled, ordinary hybrid ranking uses 55% lexical and 45% embedding similarity. PDF search can expand general risk questions, prioritize matching financial rows and use a semantic fallback when keyword evidence is weak.
+- **Hybrid retrieval** · TF-IDF is the default lexical index. Switching to BM25 builds a second keyword index on demand and reuses existing embeddings. RRF combines rank positions. With EmbeddingGemma enabled, ordinary hybrid ranking uses 55% lexical and 45% embedding similarity. PDF search can expand general risk questions, prioritize matching financial rows and use a semantic fallback when keyword evidence is weak.
+- **Ranking** · Coverage balances passages across PDFs. Optional CPU cross-encoding scores up to ten candidates per file. Evidence-aware mode uses up to three per file and can promote a unique supported cause for each responding PDF. The demo keeps its own search path.
 - **Direct answers** · With generation enabled, [Ask](app.py) can return a matching table row or section excerpt directly. In the demo, Python calculates supported comparisons from [sample confusion matrices](demo_metrics.json). The interface labels these responses separately.
 - **Model checks** · Compare bypasses direct answers and supplies the same evidence to both models. The app checks citation numbers and, for supported financial patterns, checks for matching values or dates. A retry can select a quote from the PDF. For generated PDF responses, literal numbers and longer direct quotes are checked against the cited passages. This can reject valid conversions and still miss incorrect context. These checks cannot establish whether every claim follows from the cited text.
 
@@ -279,6 +298,7 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 
 | Endpoint | Purpose |
 | --- | --- |
+| `GET /retrieval-options` | Read the server defaults and embedding and reranker availability flags. See [request overrides](RETRIEVAL_UI.md). |
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
 | `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
 | `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |

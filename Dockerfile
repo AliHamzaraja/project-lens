@@ -1,8 +1,22 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
 RUN mkdir -p /app/data && chown 10001 /app/data
-USER 10001
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 CMD ["uvicorn","app:app","--host","0.0.0.0","--port","8000"]
+
+FROM base AS neural
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<3" \
+    && python -m pip install --no-cache-dir -c requirements.txt sentence-transformers==6.3.0 \
+    && python -m pip check
+ENV HF_HUB_OFFLINE=1 HF_HOME=/tmp/lens-hf
+USER 10001
+RUN python -c "from sentence_transformers import CrossEncoder"
+COPY app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
+
+FROM base AS standard
+USER 10001
+COPY app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
