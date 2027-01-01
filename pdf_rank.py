@@ -4,13 +4,14 @@ import re
 from functools import lru_cache
 from threading import Lock
 
+import pdf_evidence
 import numpy as np
 from fastapi import HTTPException
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
 MODE = os.getenv("LENS_RANK", "coverage")
-if MODE not in {"baseline", "coverage", "cross"}:
-    raise ValueError("LENS_RANK must be baseline, coverage or cross")
+if MODE not in {"baseline", "coverage", "cross", "evidence"}:
+    raise ValueError("LENS_RANK must be baseline, coverage, cross or evidence")
 _lock = Lock()
 
 
@@ -25,6 +26,38 @@ def terms(text):
     return set(re.findall(r"\b\w{2,}\b", text.casefold())) - ENGLISH_STOP_WORDS
 
 
+def promote_causes(question, ranked):
+    """Move one explicit cause per responding PDF ahead of tentative leads."""
+    if not pdf_evidence.cause_comparison(question, ranked):
+        return ranked
+    if (pdf_evidence.TENTATIVE.search(question) or pdf_evidence.DOUBT.search(question)
+            or re.search(r"\b(?:theory|theories|dismissed|rejected|originally|speculated)\b", question, re.I)
+            or any("focus" in h for h in ranked)):
+        return ranked
+    topic = terms(question) - {"actually", "ultimately", "caused", "cause", "root",
+                               "actual", "confirmed", "reports", "report", "document", "documents"}
+    if not topic:
+        return ranked
+    # Single-PDF hits have no document_id. Use copies only for sentence selection.
+    sources = [dict(h, document_id=h.get("document_id", "")) for h in ranked]
+    groups = pdf_evidence.candidates(sources, "cause")
+    selected = set()
+    for options in groups.values():
+        if len(options) != 1:
+            return ranked
+        number, sentence = options[0]
+        hit = ranked[number - 1]
+        if (not topic.issubset(terms(sentence))
+                or pdf_evidence.TENTATIVE.search(hit["text"])
+                or pdf_evidence.LIMIT.search(hit["text"])
+                or re.search(r"\b(?:reversed|refuted|invalidated|dismissed|mistaken|speculated)\b",
+                             hit["text"], re.I)):
+            return ranked
+        selected.add(number)
+    return ([h for i, h in enumerate(ranked, 1) if i in selected] +
+            [h for i, h in enumerate(ranked, 1) if i not in selected])
+
+
 def order(question, groups):
     """Retain one candidate per responding PDF per round before filling extras."""
     if MODE == "baseline":
@@ -32,7 +65,7 @@ def order(question, groups):
     candidates = [hit for group in groups for hit in group]
     if len(candidates) < 2:
         return candidates
-    if MODE == "cross":
+    if MODE in ("cross", "evidence"):
         try:
             with _lock:
                 scores = np.asarray(encoder().predict(
@@ -51,7 +84,8 @@ def order(question, groups):
         return ("focus" in hit, values[id(hit)])
 
     # Preserve the hybrid order inside each PDF in coverage mode.
-    if MODE == "cross":
+    if MODE in ("cross", "evidence"):
         groups = [sorted(group, key=priority, reverse=True) for group in groups]
-    return [hit for i in range(3)
+    ranked = [hit for i in range(3)
             for hit in sorted((g[i] for g in groups if i < len(g)), key=priority, reverse=True)]
+    return promote_causes(question, ranked) if MODE == "evidence" else ranked

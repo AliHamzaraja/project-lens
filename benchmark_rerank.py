@@ -42,16 +42,17 @@ def evaluate(mode, suite):
     def matched(question, groups):
         return original(question, [group[:3] for group in groups])
 
-    with patch.object(pdf_rank, "MODE", "coverage" if mode == "coverage" else "cross"), \
+    rank_mode = "cross" if mode in ("cross3", "cross10") else mode
+    with patch.object(pdf_rank, "MODE", rank_mode), \
          patch.object(pdf_rank, "order", matched if mode == "cross3" else original):
         return benchmark.run(3, [], suite=suite)
 
 
-def run(suite, rounds):
-    runs = {key: [] for key in MODES}
+def run(suite, rounds, modes=MODES):
+    runs = {key: [] for key in modes}
     for i in range(rounds):
-        start = i % len(MODES)
-        for mode in MODES[start:] + MODES[:start]:
+        start = i % len(modes)
+        for mode in modes[start:] + modes[:start]:
             print(f"Round {i+1}/{rounds}  {mode}", flush=True)
             runs[mode].append(evaluate(mode, suite))
     summaries = {}
@@ -65,7 +66,8 @@ def run(suite, rounds):
                               p95_search_ms=times[ceil(.95 * len(times)) - 1])
         summaries[key]["nDCG@3"] = round(mean(ndcg(r) for r in first["rows"] if r["gold"]), 4)
     pairs = {}
-    for a, b in (("coverage", "cross3"), ("cross3", "cross10"), ("coverage", "cross10")):
+    first_mode, second_mode, third_mode = modes
+    for a, b in ((first_mode, second_mode), (second_mode, third_mode), (first_mode, third_mode)):
         pairs[a + "_to_" + b] = changes(runs[a][0]["rows"], runs[b][0]["rows"])
     return dict(summary=summaries, changes=pairs, runs=runs)
 
@@ -75,6 +77,8 @@ def main():
     parser.add_argument("--model", default=os.getenv("RERANK_MODEL"), help="Local cross-encoder directory")
     parser.add_argument("--embedding", default="embeddinggemma")
     parser.add_argument("--suite", choices=benchmark.SUITES, default="hard")
+    parser.add_argument("--evidence", action="store_true",
+                        help="Compare coverage, cross3 and evidence with three candidates per PDF")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -94,8 +98,9 @@ def main():
         parser.error(f"Check sentence-transformers in this environment: {exc}")
     except Exception as exc:
         parser.error(f"Unable to warm up the local cross-encoder: {exc}")
-    report = run(args.suite, args.rounds)
-    report["config"] = dict(suite=args.suite, rounds=args.rounds, model=model.name,
+    modes = ("coverage", "cross3", "evidence") if args.evidence else MODES
+    report = run(args.suite, args.rounds, modes)
+    report["config"] = dict(suite=args.suite, modes=modes, rounds=args.rounds, model=model.name,
                             embedding=args.embedding, lexical="tfidf", fusion="weighted",
                             chunks="sentence", k=3)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
@@ -104,8 +109,8 @@ def main():
         print(pair, "RR improved", sum(r["rr_delta"] > 0 for r in rows),
               "worsened", sum(r["rr_delta"] < 0 for r in rows))
         for row in rows:
-            if row["lost"] or row["gained"]:
-                print(f'Q{row["case"]}', row["question"], "lost", row["lost"], "gained", row["gained"])
+            if row["lost"] or row["gained"] or row["rr_delta"]:
+                print(f'Q{row["case"]}', row["question"], row["before"], "->", row["after"], "lost", row["lost"], "gained", row["gained"])
 
 
 if __name__ == "__main__":

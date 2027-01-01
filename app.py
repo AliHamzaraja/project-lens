@@ -979,6 +979,7 @@ def compare(query: Comparison):
                 calculation=calculation, question=question, source=doc.name if doc else "Project notes",
                 sources=hits, results=rows, retrieval_seconds=retrieval,
                 retrieval=retrieval_label + (
+                    " · cross-encoder + evidence" if doc and pdf_rank.MODE == "evidence" else
                     " · cross-encoder" if doc and pdf_rank.MODE == "cross" else
                     " · coverage" if grouped and pdf_rank.MODE == "coverage" else ""),
                 seconds=round(perf_counter() - start, 3))
