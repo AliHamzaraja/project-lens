@@ -12,6 +12,7 @@ CASES = Path(__file__).with_name("benchmark_cases.json")
 
 
 SUITES = {"original": CASES, "hard": CASES.with_name("benchmark_hard.json")}
+SUITES["unseen"] = CASES.with_name("benchmark_unseen.json")
 
 
 def load_suite(suite):
