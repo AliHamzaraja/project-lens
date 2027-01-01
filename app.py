@@ -9,6 +9,7 @@ from typing import Literal
 
 import httpx
 import numpy as np
+import document_summary
 import document_store
 import pdf_search
 import pdf_rank
@@ -835,6 +836,27 @@ def active_pdf(key):
     if "~" in key:
         return PdfGroup(key)
     return LIBRARY.open(key, build_pdf) if LIBRARY else pdf_search.get(key)
+
+
+class SummaryRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    chat_model: Literal["llama3.2:3b", "qwen2.5:7b"] | None = None
+
+
+@app.post("/summary")
+def document_overview(query: SummaryRequest):
+    doc = active_pdf(query.document_id)
+
+    def select(prompt):
+        try:
+            return ollama("generate", model=query.chat_model, prompt=prompt,
+                          format="json", stream=False,
+                          options={"temperature": 0, "num_predict": 128, "num_ctx": 4096})["response"]
+        except httpx.HTTPError:
+            return None
+
+    result = document_summary.summarize(doc, select if query.chat_model else None)
+    return dict(result, filename=doc.name, image=doc.is_image, document_id=query.document_id)
 
 
 @app.get("/documents")

@@ -259,6 +259,12 @@ body:has(#drawer[open]){overflow:hidden}
 button.sourceChip{background:#eef7f3;border:1px solid #cde6dc;color:#105c52;border-radius:7px;padding:4px 8px;font-size:12px;line-height:1.45;max-width:100%;text-align:left;overflow-wrap:anywhere}
 button.sourceChip:hover{background:#d9eee6;text-decoration:underline}
 article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
+#docSummary{margin-top:10px;padding:11px 16px}
+#overviewBody article{margin-top:12px;overflow-wrap:anywhere}
+#overviewBody small{display:block;margin-top:5px}
+#overviewBody ul{padding-left:20px;margin:12px 0}
+#overviewBody li{margin:8px 0;line-height:1.55}
+#overviewBody a{font-weight:650;white-space:nowrap;font-size:.88em}
 #retrievalPanel{margin-top:10px;padding:11px 16px}
 #retrievalSummary{font-weight:450;color:var(--sub);margin-left:10px;overflow-wrap:anywhere}
 #retrievalFields{border:0;padding:14px 0 2px;margin:10px 0 0;min-width:0;border-top:1px solid var(--line)}
@@ -319,6 +325,12 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <input hidden type="file" id="file" accept=".pdf,application/pdf">
 <button id="clear" hidden class="link">Remove file</button><button id="pick">Upload file ↑</button>
 </div>
+<details id="docSummary" class="panel" hidden>
+<summary>Document summary</summary>
+<div class="searchNote"><small id="overviewStatus" role="status">Uses your Ask model settings. Summaries stay in this view.</small>
+<button type="button" id="makeSummary">Generate summary</button></div>
+<div id="overviewBody"></div>
+</details>
 <details id="retrievalPanel" hidden>
 <summary>Retrieval settings <span id="retrievalSummary"></span></summary>
 <fieldset id="retrievalFields" aria-label="Document retrieval">
@@ -489,11 +501,57 @@ function sourcePayload(){
   return source;
 }
 function busy(value){
+  $('#makeSummary').disabled=value;
   retrievalFields.disabled=value;
   for(const el of [pick,clearPDF,$('#upload'),$('#demo'),$('form button'),$('#run'),$('#reset'),$('#discard'),...document.querySelectorAll('#suggestions button')]) el.disabled=value;
   for(const control of document.querySelectorAll('#chatTools button,#chatPicker,#exportChat,#historyQuery,#historyMatches button'))control.disabled=value;
   locked=value;if(!value)previewContext();$("#discard").disabled=value||!runs.length;
 }
+function summaryCard(data,model){
+  const card=block('article','', '');
+  card.append(block('strong','',data.filename));
+  const status={model:'Selected by '+modelNames[model],local:'Local excerpts · Ollama off',
+    fallback:'Local excerpts · No usable model selection',empty:'No readable excerpts available'};
+  card.append(block('small','muted',status[data.mode]+(data.partial?' · Partial coverage · Check the original file.':'')));
+  const list=document.createElement('ul');
+  for(const item of data.items){
+    const row=block('li','',item.text+' ');
+    const link=block('a','',(data.image?'Image':'Page '+item.page)+(item.ocr?' · OCR':'')+' ↗');
+    link.href=(urls.get(data.document_id)||blobURL)+(data.image?'':'#page='+item.page);
+    link.target='_blank';link.rel='noopener noreferrer';
+    row.append(link);list.append(row);
+  }
+  card.append(list);
+  if(data.items.some(x=>x.ocr))card.append(block('small','muted','Check OCR names and numbers against the original.'));
+  return card;
+}
+$('#makeSummary').onclick=async()=>{
+  if(!doc||locked)return;
+  const source=doc, ids=source.ids||[source.document_id];
+  const model=generation.checked?modelPicker.value:null;
+  const body=$('#overviewBody'),status=$('#overviewStatus');
+  body.replaceChildren();$('#docSummary').open=true;
+  busy(true);
+  try{
+    for(const [i,key] of ids.entries()){
+      if(source!==doc)return;
+      status.textContent='Reading file '+(i+1)+' of '+ids.length+'…';
+      try{
+        const data=await request('/summary',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({document_id:key,chat_model:model})});
+        if(source!==doc)return;
+        body.append(summaryCard(data,model));
+      }catch(e){
+        if(source!==doc)return;
+        body.append(block('p','muted','Could not summarize file '+(i+1)+'. '+e.message));
+      }
+    }
+    if(source.saved)refreshDocumentTypes();
+  }finally{
+    busy(false);
+    if(source===doc)status.textContent='Key excerpts · Select a citation to check the original.';
+  }
+};
 const recentTimes=[];
 function showTiming(t){
   if(!t.lexical)return;
@@ -549,6 +607,9 @@ async function showSource(next,localFile,demo=false){
   if(blobURL) URL.revokeObjectURL(blobURL);
   blobURL=localFile?URL.createObjectURL(localFile):null;
   $('#timingPanel').hidden=true;
+  $('#docSummary').open=false;
+  $('#overviewBody').replaceChildren();
+  $('#overviewStatus').textContent='Uses your Ask model settings. Summaries stay in this view.';
   doc=next; out.textContent='';input.value='';
   resetSession();
   restoreChats(saved);
@@ -1223,6 +1284,7 @@ function switchView(value){
  $('#past').hidden=value||!doc?.saved||!runs.length;
  $('#welcome').hidden=ready;
  $('#retrievalPanel').hidden=!doc;
+ $('#docSummary').hidden=!doc||value;
  $('#activeSource').hidden=$('#sessionHint').hidden=!ready;
  $('#citationChoice').hidden=$('#citationHelp').hidden=!doc;
  $('#bench').hidden=!ready||!value;$('#chat').hidden=!ready||value;
