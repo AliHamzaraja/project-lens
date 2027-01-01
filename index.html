@@ -315,7 +315,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div id="activeSource" class="panel row source" hidden>
 <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 2h10l5 5v15H5z M14 2v6h6 M9 12h7 M9 16h7"/></svg></div>
 <div class="info"><strong id="source">Project notes</strong><small id="meta">Sample passages</small></div>
-<small>Text PDFs · 10 MB · 100 pages max</small>
+<small id="pdfTypes">Text PDFs · 10 MB · 100 pages max</small>
 <input hidden type="file" id="file" accept=".pdf,application/pdf">
 <button id="clear" hidden class="link">Remove PDF</button><button id="pick">Upload PDF ↑</button>
 </div>
@@ -455,9 +455,16 @@ function resetRetrieval(){
   if(!capabilities.neural&&['cross','evidence'].includes(searchControls.rank.value))searchControls.rank.value='coverage';
   updateRetrieval();
 }
+function showPdfLimits(){
+  const type=capabilities?.ocr==='ready'?'PDFs · English OCR for up to 20 scanned pages':
+    capabilities?.ocr==='missing'?'Text PDFs · OCR tools missing':'Text PDFs';
+  $('#limits').textContent=type+' · Up to 10 MB and 100 pages per file';
+  $('#pdfTypes').textContent=type+' · 10 MB · 100 pages max';
+}
 async function loadRetrieval(){
   try{
     capabilities=await request('/retrieval-options',{cache:'no-store'});
+    showPdfLimits();
     searchControls.fusion.disabled=!capabilities.dense;
     if(!capabilities.dense)searchControls.fusion.options[0].text='Keywords only';
     for(const option of searchControls.rank.options)
@@ -552,7 +559,7 @@ async function showSource(next,localFile,demo=false){
   clearPDF.textContent=demoMode?'Exit demo':doc?.ids?'Close selection':doc?.saved?'Close PDF':'Remove PDF';
   $('#source').textContent=doc?doc.name:'Demo · Project notes';
   const cacheLabel={saved:' · Embeddings saved locally',reused:' · Saved embeddings reused'};
-  $('#meta').textContent=doc?doc.pages+(doc.pages===1?' page':' pages')+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
+  $('#meta').textContent=doc?doc.pages+(doc.pages===1?' page':' pages')+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.ocr_pages?.length?' · OCR on pages '+doc.ocr_pages.join(', '):'')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
   pick.textContent=doc&&!doc.saved?'Replace PDF':'Upload PDF ↑';
   input.placeholder=doc?.ids?'Ask about the selected PDFs…':doc?'Ask a question about this document…':'Ask about the demo notes…';
   switchView(comparing);
@@ -722,6 +729,7 @@ function showPassages(turn, data){
     const label={keyword:'Keyword',hybrid:'Hybrid',expanded:'Related terms',semantic:'Semantic fallback'}[s.method]||'Relevance';
     if(Number.isFinite(s.score))title.append(block('small','badge',label+' · '+s.score.toFixed(3)));
     card.append(title);
+    if(s.ocr)card.append(block('small','muted','OCR text · Check names and numbers against the scanned page.'));
     for(const grid of s.tables||[]){
       const wrap=block('div','','');wrap.style.overflowX='auto';
       const table=document.createElement('table');
@@ -1527,7 +1535,7 @@ async function refreshLibrary(){
   if(!state.enabled)return;
   $('#drop h2').textContent='Drop one or more PDFs here';
   $('#addSaved').textContent='＋ Upload PDFs';
-  $('#limits').textContent='Text PDFs · Up to 10 MB and 100 pages per file';
+  showPdfLimits();
 
   $('#libraryCount').textContent=state.documents.length;
   savedList.replaceChildren();
@@ -1542,7 +1550,7 @@ async function refreshLibrary(){
     const info=block('div','savedInfo','');
     const date=new Date(item.uploaded_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
     info.append(block('strong','',item.name),block('small','',[
-      item.pages+(item.pages===1?' page':' pages'),item.chunks+(item.chunks===1?' passage':' passages')
+      item.pages+(item.pages===1?' page':' pages'),item.chunks+(item.chunks===1?' passage':' passages')+(item.ocr_pages?.length?' · OCR':'')
     ].join(' · ')),block('small','',date));
     const open=block('button','openSaved','');
     open.innerHTML='<svg width="20" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l6 6v14H5z M14 2v6h6 M9 12h7 M9 16h5"/></svg>';

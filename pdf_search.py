@@ -5,6 +5,8 @@ from threading import Lock
 import re
 import os
 import pdf_rank
+import pdf_ocr
+from time import monotonic
 import lens_trace
 import pdf_tables
 import vector_store
@@ -49,7 +51,7 @@ def _append_chunks(chunks, number, text, mode):
         chunks.append((number, chunk))
 
 
-def extract(raw, page_lines=None, tables=None):
+def extract(raw, page_lines=None, tables=None, ocr_pages=None):
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Choose a PDF under 10 MB.")
     if not raw.startswith(b"%PDF-"):
@@ -62,8 +64,19 @@ def extract(raw, page_lines=None, tables=None):
         if len(reader.pages) > 100:
             raise HTTPException(413, "Choose a PDF of at most 100 pages.")
         chunks, skipped, texts = [], [], []
+        use_ocr = pdf_ocr.status() != "off"
+        attempts = 0
         for number, page in enumerate(reader.pages, 1):
             text, grids = pdf_tables.read_page(page)
+            if use_ocr and not text.strip():
+                if not attempts:
+                    deadline = monotonic() + 120
+                attempts += 1
+                if attempts > pdf_ocr.MAX_PAGES:
+                    raise HTTPException(413, "More than 20 pages need OCR. Split the PDF into smaller files.")
+                text = pdf_ocr.recognize(raw, number, deadline)
+                if text and ocr_pages is not None:
+                    ocr_pages.append(number)
             if tables is not None and grids:
                 tables[number] = grids
             if page_lines is not None:
@@ -85,7 +98,8 @@ def extract(raw, page_lines=None, tables=None):
                     _append_chunks(chunks, n, earlier, mode)
                 texts.clear()
         if not chunks:
-            raise HTTPException(422, "No readable text. Run OCR on scanned pages first.")
+            raise HTTPException(422, "OCR found no readable text. Try a clearer scan." if use_ocr else
+                                "No readable text. Enable LENS_OCR=1 or run OCR on scanned pages first.")
         return len(reader.pages), skipped, chunks
     except HTTPException:
         raise
@@ -197,7 +211,8 @@ class Document:
     def __init__(self, raw, name, embed=None, *, cache_dir=None, model=None):
         self.page_lines = {}
         tables = {}
-        self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables)
+        self.ocr_pages = []
+        self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables, self.ocr_pages)
         self.tables = pdf_tables.locate(tables, self.chunks)
         self.name = name
         texts = [text for _, text in self.chunks]
@@ -360,6 +375,8 @@ class Document:
             page, body = self.chunks[i]
             hits.append(dict(title=f"{self.name} · Page {page}", text=body,
                              page=page, score=round(float(scores[i]), 3), method=method))
+            if page in self.ocr_pages:
+                hits[-1]["ocr"] = True
             if i in self.tables:
                 hits[-1]["tables"] = self.tables[i]
             if i in spans:

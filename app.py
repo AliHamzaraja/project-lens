@@ -13,6 +13,7 @@ import document_store
 import pdf_search
 import pdf_rank
 import lens_trace
+import pdf_ocr
 import pdf_evidence
 import pdf_group
 import pdf_math
@@ -699,7 +700,7 @@ def neural_configured():
 
 @app.get("/retrieval-options")
 def retrieval_options():
-    return dict(dense=bool(DENSE), neural=neural_configured(),
+    return dict(ocr=pdf_ocr.status(), dense=bool(DENSE), neural=neural_configured(),
                 defaults=dict(lexical=pdf_search.lexical_mode(),
                               fusion=pdf_search.fusion_mode() if DENSE else "weighted",
                               rank=pdf_rank.MODE))
@@ -858,7 +859,7 @@ def upload(file: UploadFile):
         return LIBRARY.add(raw, name, build_pdf)
     doc = build_pdf(raw, name)
     return dict(document_id=pdf_search.save(doc), name=name, pages=doc.pages,
-                skipped=doc.skipped, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
+                skipped=doc.skipped, ocr_pages=doc.ocr_pages, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
 
 
 @app.delete("/documents/{key}")
