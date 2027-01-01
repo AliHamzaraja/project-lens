@@ -1,4 +1,4 @@
-# Project Lens v2.8 preview
+# Inspecting PDF requests in Project Lens v2.8
 
 ## Inspect a PDF request
 
@@ -39,3 +39,13 @@ python check_quality.py /tmp/lexical.json /tmp/memory.json
 ```
 
 The GitHub Actions workflow runs these checks on pushes and pull requests. The hard suite has 32 answerable and eight unsupported cases. The checks require Recall@3 of 1.0 and MRR@3 of at least 0.8646 for TF-IDF and 0.8542 for BM25. All memory cases must pass with at least 38 cases. Review thresholds when intentionally revising the suite. These tests do not evaluate live generation or deploy an image.
+
+## Docker checks on macOS
+
+Start Docker Desktop and Ollama. Install embeddinggemma for retrieval and qwen2.5:7b for interactive chat. Set RERANK_MODEL to your local cross-encoder/ms-marco-MiniLM-L6-v2 snapshot directory if it differs from the default in the script.
+
+From the project root, run `sh docker-v28.sh check`. This builds local images `project-lens:v2.8.0` and `project-lens:v2.8.0-neural`. Keep smoke_v27.py in the checkout because smoke_v28.py reuses its PDF fixture and checks.
+
+The standard test runs offline with the cache off. The neural test uses host Ollama for embeddings and MiniLM in the container. Both verify that trace logs match response headers, request IDs change, timings are valid and passage order stays stable. The neural test also requires a miss followed by a hit. These checks use synthetic data and skip answer generation.
+
+After the builds, run `sh docker-v28.sh start` to open a neural session at http://127.0.0.1:8008. This helper enables the query cache and stores documents and indexes in the separate lens-v28-data volume. Trace logging is enabled during checks only. Stop the foreground container with Ctrl+C.

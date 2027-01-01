@@ -4,17 +4,25 @@
 
 Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a PDF, ask a question and open the cited page to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
 
-[v2.7 release notes](RELEASE-v2.7.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[v2.8 release notes](RELEASE-v2.8.0.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
 
 ![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
 
 [Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24) · [Retrieval benchmark](BENCHMARK.md)
 
+## Inspect a search
+
+After asking a PDF question, expand **Last PDF request** to see time spent on retrieval, ranking and generation. Check the returned pages and cache status alongside the request ID.
+
+In a [640-request benchmark](CACHE_BENCHMARK.md), caching reduced median retrieval time for repeated questions from **18.802 ms to 0.510 ms**. The same passages came back in the same order. This measurement excludes answer generation.
+
+See [observability and privacy settings](OBSERVABILITY.md) before enabling the query cache. It keeps up to 64 exact questions and their embeddings in server memory.
+
 ## PDF retrieval settings
 
 Select one or more PDFs and expand **Retrieval settings**. Start with TF-IDF, weighted fusion and coverage. Choose BM25 to change keyword scoring or RRF to combine ranks when embeddings are enabled. The optional neural image enables cross-encoder and evidence-aware ranking. Settings apply to new searches in Ask and Compare within this tab.
 
-[Settings and API](RETRIEVAL_UI.md) · [Docker setup and smoke tests](DOCKER-v2.7.md) · [BM25](BM25.md) · [RRF](RRF.md) · [Neural ranking](RERANK.md) · [Evidence rules](EVIDENCE_RANK.md)
+[Settings and API](RETRIEVAL_UI.md) · [Docker setup and smoke tests](OBSERVABILITY.md#docker-checks-on-macos) · [BM25](BM25.md) · [RRF](RRF.md) · [Neural ranking](RERANK.md) · [Evidence rules](EVIDENCE_RANK.md)
 
 ## Quick start
 
@@ -59,11 +67,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.7.0 .
+docker build -t project-lens:v2.8.0 .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.7.0
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.8.0
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -74,12 +82,12 @@ With Docker Desktop and Ollama running on your Mac, stop any other Project Lens 
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.7.0 .
+docker build -t project-lens:v2.8.0 .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.7.0
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.8.0
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
