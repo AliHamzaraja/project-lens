@@ -262,12 +262,18 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 #retrievalPanel{margin-top:10px;padding:11px 16px}
 #retrievalSummary{font-weight:450;color:var(--sub);margin-left:10px;overflow-wrap:anywhere}
 #retrievalFields{border:0;padding:14px 0 2px;margin:10px 0 0;min-width:0;border-top:1px solid var(--line)}
-.searchGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px}
+.searchGrid{display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px}
 .searchGrid label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .searchGrid select{width:100%}
 .searchGrid small{font-weight:400;line-height:1.4}
 .searchNote{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px}
 @media(max-width:560px){#retrievalSummary{display:block;margin:3px 0 0 15px}}
+#timingPanel{margin-top:10px;padding:12px 16px}
+#timingBody{font-size:14px;overflow-wrap:anywhere;padding-top:12px}
+#timingBody div{display:grid;grid-template-columns:6em 1fr 7em;align-items:center;gap:8px;margin:10px 0}
+#timingBody progress{width:100%;accent-color:#116453}
+#timingBody small{display:block;margin:6px 0;color:#51655f}
+#timingBody p{margin:6px 0}
 </style></head>
 <body>
 <header><div class="wrap bar">
@@ -327,6 +333,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="searchNote"><small id="retrievalNote"></small><button type="button" id="retrievalReset" class="link">Reset to defaults</button></div>
 </fieldset>
 </details>
+<details id="timingPanel" hidden><summary id="timingTitle"></summary><div id="timingBody"></div></details>
 <div id="notice" role="alert"></div>
 <button hidden id="past" class="link"></button>
 <div id="chat" hidden>
@@ -479,8 +486,42 @@ function busy(value){
   for(const control of document.querySelectorAll('#chatTools button,#chatPicker,#exportChat,#historyQuery,#historyMatches button'))control.disabled=value;
   locked=value;if(!value)previewContext();$("#discard").disabled=value||!runs.length;
 }
+const recentTimes=[];
+function showTiming(t){
+  if(!t.lexical)return;
+  const panel=$('#timingPanel'),body=$('#timingBody');
+  panel.hidden=false;
+  const ms=v=>v==null?'—':v.toFixed(2)+' ms';
+  if(t.status===200){
+    recentTimes.push(t.total);
+    if(recentTimes.length>50)recentTimes.shift();
+  }
+  const sorted=[...recentTimes].sort((a,b)=>a-b);
+  const pct=p=>ms(sorted[Math.ceil(p*sorted.length)-1]);
+  $('#timingTitle').textContent='Last PDF request · '+ms(t.total)+' · '+(t.status===200?(t.count||0)+(t.count===1?' passage':' passages'):'HTTP '+t.status);
+  body.replaceChildren();
+  function line(text,tag='p'){
+    const el=document.createElement(tag);
+    el.textContent=text;body.append(el);return el;
+  }
+  line([t.route,t.lexical,t.fusion,t.rank,'Embedding cache '+t.cache].filter(Boolean).join(' · '),'strong');
+  for(const [label,value] of [['Retrieval',t.retrieval],['Ranking',t.ranking],['Generation',t.generation]]){
+    const row=line(label,'div'),bar=document.createElement('progress');
+    bar.max=Math.max(t.total,0.001);bar.value=value||0;bar.setAttribute('aria-label',label);
+    row.append(bar,ms(value));
+  }
+  line('Successful PDF requests on this page · '+sorted.length+(sorted.length===1?' sample':' samples')+' · P50 '+pct(.5)+' · P95 '+pct(.95),'small');
+  if(t.pages.length)line('Returned passages · first '+t.pages.length+' of '+t.count,'h3');
+  t.pages.forEach((h,i)=>line([('#'+(i+1)),h.group?'Group '+h.group:null,'Page '+h.page,
+    h.before?'Initial rank '+h.before:null,h.method+' '+h.score,h.rankScore!=null?'Ranking score '+h.rankScore:null,
+    h.focus?'Focused match':null].filter(Boolean).join(' · ')));
+  line('Each group represents one matching PDF. Scores depend on the ranking method. Total includes server overhead.','small');
+  line('Request ID '+t.id,'small');
+}
 async function request(url,options){
   const response=await fetch(url,options);
+  const trace=response.headers?.get?.('X-Lens-Trace');
+  if(trace)showTiming(JSON.parse(trace));
   const data=await response.json();
   if(!response.ok) throw Error(typeof data.detail==='string'?data.detail:'Check your question or PDF.');
   return data;
@@ -499,6 +540,7 @@ async function showSource(next,localFile,demo=false){
   }
   if(blobURL) URL.revokeObjectURL(blobURL);
   blobURL=localFile?URL.createObjectURL(localFile):null;
+  $('#timingPanel').hidden=true;
   doc=next; out.textContent='';input.value='';
   resetSession();
   restoreChats(saved);
