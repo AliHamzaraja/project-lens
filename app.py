@@ -681,12 +681,46 @@ def generate(question, hits, model=CHAT, automatic=False):
                 reason="model_abstained" if key == "0" else "citation_error")
 
 
+class Retrieval(BaseModel):
+    model_config = {"extra": "forbid"}
+    lexical: Literal["tfidf", "bm25"]
+    fusion: Literal["weighted", "rrf"]
+    rank: Literal["baseline", "coverage", "cross", "evidence"]
+
+
+def neural_configured():
+    from importlib.util import find_spec
+    folder = os.getenv("RERANK_MODEL")
+    return bool(folder and Path(folder).is_dir() and find_spec("sentence_transformers"))
+
+
+@app.get("/retrieval-options")
+def retrieval_options():
+    return dict(dense=bool(DENSE), neural=neural_configured(),
+                defaults=dict(lexical=pdf_search.lexical_mode(),
+                              fusion=pdf_search.fusion_mode() if DENSE else "weighted",
+                              rank=pdf_rank.MODE))
+
+
+def search_pdf(doc, question, settings):
+    if settings is None:
+        return doc.search(question)
+    if settings.fusion == "rrf" and not DENSE:
+        raise HTTPException(422, "RRF requires an embedding model.")
+    if settings.rank in ("cross", "evidence") and not neural_configured():
+        raise HTTPException(422, "Neural ranking requires a local cross-encoder on the server.")
+    return doc.search(question, **settings.model_dump())
+
+
 class SourceSelection(BaseModel):
+    retrieval: Retrieval | None = None
     document_id: str | None = Field(default=None, min_length=1, max_length=64)
     document_ids: list[str] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def validate_selection(self):
+        if self.retrieval and not (self.document_id or self.document_ids):
+            raise ValueError("Retrieval settings require a PDF selection.")
         if self.document_ids is not None:
             if self.document_id is not None or any(
                     not re.fullmatch(r"lib_[A-Za-z0-9_-]{1,60}", k) for k in self.document_ids):
@@ -709,13 +743,13 @@ class PdfGroup:
         self.name = " + ".join(self.labels.values())
         self.missing = []
 
-    def search(self, question):
+    def search(self, question, **options):
         # Keep each PDF's existing hybrid ranking and interleave by rank.
         self.missing.clear()
         groups = []
         vector = embed([question]) if DENSE else None
         for key in self.keys:
-            passages = active_pdf(key).search(question, vector, pdf_group.expansion(question), grouped=True)
+            passages = active_pdf(key).search(question, vector, pdf_group.expansion(question), grouped=True, **options)
             if not passages:
                 self.missing.append(self.labels[key])
                 continue
@@ -723,7 +757,8 @@ class PdfGroup:
                 hit.update(document_id=key, filename=self.labels[key],
                            title=f"{self.labels[key]} · Page {hit['page']}")
             groups.append(passages)
-        ranked = pdf_rank.order(question, groups)
+        ranked = (pdf_rank.order(question, groups, rank=options["rank"])
+                  if "rank" in options else pdf_rank.order(question, groups))
         hits = pdf_group.rank(question, ranked[:max(6, len(groups))])
         if self.missing and pdf_group.cross_document(question):
             for hit in hits:
@@ -824,10 +859,19 @@ def salary_notice(question):
 
 
 def ask_pdf(query):
+    result = _ask_pdf(query)
+    if query.retrieval:
+        result["retrieval"] = query.retrieval.model_dump()
+        if not DENSE:
+            result["retrieval"]["fusion"] = None
+    return result
+
+
+def _ask_pdf(query):
     doc = active_pdf(query.document_id)
     unknown = "I couldn't find enough evidence in this PDF."
     try:
-        hits = doc.search(query.question)
+        hits = search_pdf(doc, query.question, query.retrieval)
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         raise HTTPException(503, "Embedding service unavailable.")
     if isinstance(doc, PdfGroup):
@@ -953,7 +997,7 @@ def compare(query: Comparison):
     question = query.question.strip()
     doc = active_pdf(query.document_id) if query.document_id else None
     try:
-        hits = doc.search(question) if doc else search(question)
+        hits = search_pdf(doc, question, query.retrieval) if doc else search(question)
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         raise HTTPException(503, "Retrieval failed. Check the embedding model and Ollama.")
     retrieval = round(perf_counter() - start, 3)
@@ -969,19 +1013,28 @@ def compare(query: Comparison):
     if hits:
         jobs = [comparison_pool.submit(run_model, question, hits, model, policy == "auto") for model in MODELS]
         rows = [job.result() for job in jobs]
+    settings = query.retrieval
+    lexical = settings.lexical if settings else pdf_search.lexical_mode()
+    fusion = settings.fusion if settings else pdf_search.fusion_mode()
+    rank = settings.rank if settings else pdf_rank.MODE
     retrieval_label = "Hybrid · " + DENSE if DENSE else "TF-IDF"
-    if doc and pdf_search.lexical_mode() == "bm25":
+    if doc and lexical == "bm25":
         retrieval_label = "Hybrid · BM25 + " + DENSE if DENSE else "BM25"
-    if doc and DENSE and pdf_search.fusion_mode() == "rrf":
+    if settings and DENSE:
+        retrieval_label = ("BM25" if lexical == "bm25" else "TF-IDF") + " + " + DENSE
+        if fusion == "weighted":
+            retrieval_label += " · Weighted"
+    if doc and DENSE and fusion == "rrf":
         retrieval_label += " · RRF"
     result = dict(table_citation=policy if is_cell else "not_applicable",
                 arithmetic_citation=policy if calculation else "not_applicable",
                 calculation=calculation, question=question, source=doc.name if doc else "Project notes",
                 sources=hits, results=rows, retrieval_seconds=retrieval,
                 retrieval=retrieval_label + (
-                    " · cross-encoder + evidence" if doc and pdf_rank.MODE == "evidence" else
-                    " · cross-encoder" if doc and pdf_rank.MODE == "cross" else
-                    " · coverage" if grouped and pdf_rank.MODE == "coverage" else ""),
+                    " · cross-encoder + evidence" if doc and rank == "evidence" else
+                    " · cross-encoder" if doc and rank == "cross" else
+                    " · coverage" if (grouped or settings) and rank == "coverage" else
+                    " · baseline" if settings and rank == "baseline" else ""),
                 seconds=round(perf_counter() - start, 3))
     if grouped:
         result["missing"] = doc.missing

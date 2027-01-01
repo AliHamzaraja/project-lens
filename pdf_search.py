@@ -202,14 +202,9 @@ class Document:
         texts = [text for _, text in self.chunks]
         self.lexical_mode = lexical_mode()
         self.fusion = fusion_mode()
-        factory = CountVectorizer if self.lexical_mode == "bm25" else TfidfVectorizer
-        self.vectorizer = factory(stop_words="english", ngram_range=(1, 2),
-                                  token_pattern=TOKEN, preprocessor=normalize_terms)
-        try:
-            matrix = self.vectorizer.fit_transform(texts)
-            self.index = BM25(matrix) if self.lexical_mode == "bm25" else matrix
-        except ValueError as error:
-            raise HTTPException(422, "No searchable words in this document.") from error
+        self.vectorizer, self.index = self._build_index(self.lexical_mode, texts)
+        self._alternate = None
+        self._index_lock = Lock()
         self.embed = embed
         self.dense = None
         self.cache_ref = None
@@ -223,6 +218,28 @@ class Document:
                     cache_dir, model, raw, self.chunks, encode)
             else:
                 self.dense = encode()
+
+    @staticmethod
+    def _build_index(mode, texts):
+        factory = CountVectorizer if mode == "bm25" else TfidfVectorizer
+        vectorizer = factory(stop_words="english", ngram_range=(1, 2),
+                                  token_pattern=TOKEN, preprocessor=normalize_terms)
+        try:
+            matrix = vectorizer.fit_transform(texts)
+            return vectorizer, BM25(matrix) if mode == "bm25" else matrix
+        except ValueError as error:
+            raise HTTPException(422, "No searchable words in this document.") from error
+
+    def _index_for(self, mode):
+        if mode == self.lexical_mode:
+            return self.vectorizer, self.index
+        if mode not in ("tfidf", "bm25"):
+            raise ValueError("Unknown keyword index")
+        # The second index shares extracted text and dense vectors with the first.
+        with self._index_lock:
+            if self._alternate is None:
+                self._alternate = self._build_index(mode, [text for _, text in self.chunks])
+            return self._alternate
 
     def section(self, question, hit):
         """Return a bounded excerpt only for an exact standalone heading in this hit."""
@@ -253,8 +270,10 @@ class Document:
             return None
         return excerpt
 
-    def search(self, question, query_embedding=None, variants="", *, grouped=False):
-        vectorizer = self.vectorizer
+    def search(self, question, query_embedding=None, variants="", *, grouped=False,
+               lexical=None, fusion=None, rank=None):
+        lexical_kind = lexical or self.lexical_mode
+        vectorizer, index = self._index_for(lexical_kind)
         terms = {t for t in vectorizer.build_analyzer()(question) if " " not in t}
         if not terms:
             return []
@@ -267,9 +286,9 @@ class Document:
 
         def similarity(text):
             query = vectorizer.transform([text])
-            if self.lexical_mode == "bm25":
-                return self.index.score(query)
-            return cosine_similarity(query, self.index)[0]
+            if lexical_kind == "bm25":
+                return index.score(query)
+            return cosine_similarity(query, index)[0]
 
         lexical = similarity(question)
         method = "hybrid" if self.dense is not None else "keyword"
@@ -315,7 +334,7 @@ class Document:
 
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense
-            if dense is not None and self.fusion == "rrf":
+            if dense is not None and (fusion or self.fusion) == "rrf":
                 weighted = scores
                 scores = reciprocal_rank_fusion(lexical, dense)
                 # Break fused ties by the previous blend, then by chunk order.
@@ -323,7 +342,7 @@ class Document:
             else:
                 order = np.argsort(-scores)
             ranked = [i for i in order if i in spans or lexical[i] >= MIN_LEXICAL]
-            limit = 10 if pdf_rank.MODE == "cross" else 3
+            limit = 10 if (rank or pdf_rank.MODE) == "cross" else 3
             indices = sorted(ranked, key=lambda i: i not in spans)[:limit]
         else:
             if dense is None or dense.max() < MIN_SEMANTIC:
@@ -343,7 +362,11 @@ class Document:
                 hits[-1]["tables"] = self.tables[i]
             if i in spans:
                 hits[-1]["focus"] = spans[i]
-        return hits if grouped else pdf_rank.order(question, [hits])
+        if grouped:
+            return hits
+        if rank is None:
+            return pdf_rank.order(question, [hits])
+        return pdf_rank.order(question, [hits], rank=rank)
 
 
 def save(doc, key=None):

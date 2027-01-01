@@ -259,6 +259,15 @@ body:has(#drawer[open]){overflow:hidden}
 button.sourceChip{background:#eef7f3;border:1px solid #cde6dc;color:#105c52;border-radius:7px;padding:4px 8px;font-size:12px;line-height:1.45;max-width:100%;text-align:left;overflow-wrap:anywhere}
 button.sourceChip:hover{background:#d9eee6;text-decoration:underline}
 article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
+#retrievalPanel{margin-top:10px;padding:11px 16px}
+#retrievalSummary{font-weight:450;color:var(--sub);margin-left:10px;overflow-wrap:anywhere}
+#retrievalFields{border:0;padding:14px 0 2px;margin:10px 0 0;min-width:0;border-top:1px solid var(--line)}
+.searchGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px}
+.searchGrid label{display:grid;gap:5px;font-size:14px;font-weight:600}
+.searchGrid select{width:100%}
+.searchGrid small{font-weight:400;line-height:1.4}
+.searchNote{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px}
+@media(max-width:560px){#retrievalSummary{display:block;margin:3px 0 0 15px}}
 </style></head>
 <body>
 <header><div class="wrap bar">
@@ -304,6 +313,20 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <input hidden type="file" id="file" accept=".pdf,application/pdf">
 <button id="clear" hidden class="link">Remove PDF</button><button id="pick">Upload PDF ↑</button>
 </div>
+<details id="retrievalPanel" hidden>
+<summary>Retrieval settings <span id="retrievalSummary"></span></summary>
+<fieldset id="retrievalFields" aria-label="PDF retrieval">
+<div class="searchGrid">
+<label>Keyword search<select id="retrievalLexical"><option value="tfidf">TF-IDF</option><option value="bm25">BM25</option></select>
+<small id="keywordHelp"></small></label>
+<label>Fusion<select id="retrievalFusion"><option value="weighted">Weighted</option><option value="rrf">RRF</option></select>
+<small id="fusionHelp"></small></label>
+<label>Ranking<select id="retrievalRank"><option value="baseline">Baseline</option><option value="coverage">Coverage</option><option value="cross">Cross-encoder</option><option value="evidence">Evidence-aware</option></select>
+<small id="rankHelp"></small></label>
+</div>
+<div class="searchNote"><small id="retrievalNote"></small><button type="button" id="retrievalReset" class="link">Reset to defaults</button></div>
+</fieldset>
+</details>
 <div id="notice" role="alert"></div>
 <button hidden id="past" class="link"></button>
 <div id="chat" hidden>
@@ -400,8 +423,58 @@ function labelFor(data){
 }
 let demoMode=false, doc=null, blobURL=null, seq=0;
 const urls=new Map();
-const sourcePayload=()=>doc?.ids?{document_ids:doc.ids}:{document_id:doc?.document_id??null};
+const retrievalFields=$('#retrievalFields');
+const searchControls={lexical:$('#retrievalLexical'),fusion:$('#retrievalFusion'),rank:$('#retrievalRank')};
+let capabilities=null;
+function retrievalLabel(settings){
+  const labels={tfidf:'TF-IDF',bm25:'BM25',weighted:'Weighted',rrf:'RRF',baseline:'Baseline',
+    coverage:'Coverage',cross:'Cross-encoder',evidence:'Evidence-aware'};
+  return [labels[settings.lexical],labels[settings.fusion],labels[settings.rank]].filter(Boolean).join(' · ');
+}
+function searchSettings(){
+  return Object.fromEntries(Object.entries(searchControls).map(([key,el])=>[key,el.value]));
+}
+function updateRetrieval(){
+  const settings=searchSettings();
+  $('#retrievalSummary').textContent=retrievalLabel({...settings,fusion:capabilities.dense?settings.fusion:null});
+  $('#keywordHelp').textContent=settings.lexical==='bm25'?'Accounts for passage length and limits repeated word effects.':'Weights words by how distinctive they are in the PDF.';
+  $('#fusionHelp').textContent=!capabilities.dense?'Enable embeddings on the server to combine searches.':
+    settings.fusion==='rrf'?'Combines keyword and semantic ranks.':'Combines keyword and semantic scores.';
+  $('#rankHelp').textContent={baseline:'Interleaves PDFs without rescoring.',coverage:'Balances results across PDFs.',cross:'Rescores passages with a local model.',evidence:'Rescores passages and prioritizes confirmed causes.'}[settings.rank];
+  clarification=null;literal=false;previewContext();
+}
+function resetRetrieval(){
+  for(const [key,el] of Object.entries(searchControls))el.value=capabilities.defaults[key];
+  if(!capabilities.neural&&['cross','evidence'].includes(searchControls.rank.value))searchControls.rank.value='coverage';
+  updateRetrieval();
+}
+async function loadRetrieval(){
+  try{
+    capabilities=await request('/retrieval-options',{cache:'no-store'});
+    searchControls.fusion.disabled=!capabilities.dense;
+    if(!capabilities.dense)searchControls.fusion.options[0].text='Keywords only';
+    for(const option of searchControls.rank.options)
+      option.disabled=!capabilities.neural&&['cross','evidence'].includes(option.value);
+    $('#retrievalNote').textContent='Applies to new PDF questions in Ask and Compare in this tab.'+
+      (capabilities.neural?'':' Cross-encoder and evidence-aware ranking require a local reranker on the server.');
+    retrievalFields.onchange=updateRetrieval;
+    $('#retrievalReset').onclick=resetRetrieval;
+    resetRetrieval();
+    $('#retrievalPanel').hidden=!doc;
+  }catch{
+    capabilities=null;
+    $('#retrievalSummary').textContent='Server defaults · Settings unavailable';
+    retrievalFields.hidden=true;
+    $('#retrievalPanel').hidden=!doc;
+  }
+}
+function sourcePayload(){
+  const source=doc?.ids?{document_ids:doc.ids}:{document_id:doc?.document_id??null};
+  if(doc&&capabilities)source.retrieval=searchSettings();
+  return source;
+}
 function busy(value){
+  retrievalFields.disabled=value;
   for(const el of [pick,clearPDF,$('#upload'),$('#demo'),$('form button'),$('#run'),$('#reset'),$('#discard'),...document.querySelectorAll('#suggestions button')]) el.disabled=value;
   for(const control of document.querySelectorAll('#chatTools button,#chatPicker,#exportChat,#historyQuery,#historyMatches button'))control.disabled=value;
   locked=value;if(!value)previewContext();$("#discard").disabled=value||!runs.length;
@@ -862,7 +935,7 @@ function updateChatTools(){
 function finishTurn(turn,reply,byline,item,previous){
   const {data,seconds,search,at}=item;
   byline.textContent='PROJECT LENS · '+labelFor(data)+' · '+seconds.toFixed(2)+' s'+
-    (at?' · '+shortTime(at):'');
+    (at?' · '+shortTime(at):'')+(data.retrieval?' · '+retrievalLabel(data.retrieval):'');
   reply.textContent=data.mode==='calculated'?readableSchedule(data.answer):data.answer;
   if(doc){
     subjects=citedNames(data,previous);
@@ -1075,6 +1148,7 @@ function switchView(value){
  const ready=!!doc||demoMode;
  $('#past').hidden=value||!doc?.saved||!runs.length;
  $('#welcome').hidden=ready;
+ $('#retrievalPanel').hidden=!doc;
  $('#activeSource').hidden=$('#sessionHint').hidden=!ready;
  $('#citationChoice').hidden=$('#citationHelp').hidden=!doc;
  $('#bench').hidden=!ready||!value;$('#chat').hidden=!ready||value;
@@ -1290,6 +1364,7 @@ $('#run').onclick=async()=>{
  }
  const submittedPreset=batch.length===1?'single':'custom';
  const policy=$('#tableCitation').value;
+ const batchSource=sourcePayload();
  stopping=false;busy(true);questions.disabled=true;$('#tableCitation').disabled=true;
  clearQuestions();
  $('#stop').hidden=batch.length===1;$('#stop').disabled=false;
@@ -1298,7 +1373,7 @@ $('#run').onclick=async()=>{
   for(const question of batch){
    progress.textContent='Comparing '+(done+1)+' of '+batch.length+' · Waiting for both models';
    const data=await request('/compare',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question,...sourcePayload(),table_citation:policy,preset:submittedPreset})});
+    body:JSON.stringify({question,...batchSource,table_citation:policy,preset:submittedPreset})});
    data.preset=submittedPreset;data.at??=new Date().toISOString();
    if(!done){activeIndex=runs.length;flaggedOnly=false}
    runs.push(data);done++;displayRun(data);summary();
@@ -1461,4 +1536,5 @@ async function refreshLibrary(){
   syncSelection();filterLibrary();
 }
 refreshLibrary().catch(e=>{notice.textContent=e.message});
+loadRetrieval();
 </script></body></html>

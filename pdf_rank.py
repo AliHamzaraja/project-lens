@@ -58,14 +58,15 @@ def promote_causes(question, ranked):
             [h for i, h in enumerate(ranked, 1) if i not in selected])
 
 
-def order(question, groups):
+def order(question, groups, *, rank=None):
     """Retain one candidate per responding PDF per round before filling extras."""
-    if MODE == "baseline":
+    rank = rank or MODE
+    if rank == "baseline":
         return [group[i] for i in range(3) for group in groups if i < len(group)]
     candidates = [hit for group in groups for hit in group]
     if len(candidates) < 2:
         return candidates
-    if MODE in ("cross", "evidence"):
+    if rank in ("cross", "evidence"):
         try:
             with _lock:
                 scores = np.asarray(encoder().predict(
@@ -84,8 +85,8 @@ def order(question, groups):
         return ("focus" in hit, values[id(hit)])
 
     # Preserve the hybrid order inside each PDF in coverage mode.
-    if MODE in ("cross", "evidence"):
+    if rank in ("cross", "evidence"):
         groups = [sorted(group, key=priority, reverse=True) for group in groups]
     ranked = [hit for i in range(3)
             for hit in sorted((g[i] for g in groups if i < len(g)), key=priority, reverse=True)]
-    return promote_causes(question, ranked) if MODE == "evidence" else ranked
+    return promote_causes(question, ranked) if rank == "evidence" else ranked
