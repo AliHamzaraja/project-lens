@@ -1,30 +1,30 @@
 # Project Lens
 
-**Ask questions about PDFs and images and compare two local language models on the same evidence.**
+**Ask questions about your documents and check each answer against the original page or image.**
 
-Project Lens is a local-first retrieval-augmented generation (RAG) app. Upload a document, ask a question and open the cited page or image to check the answer. Switch to **Compare models** to see how Qwen 2.5 7B and Llama 3.2 3B respond to the same passages.
+Project Lens runs locally. Search PDFs, use English OCR for scans and images, or compare Qwen and Llama on the same passages.
 
-[v2.9 release notes](RELEASE-v2.9.0.md) · [OCR and evaluation](OCR_EVAL.md) · [Engineering notes](ENGINEERING.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases) · [Quick start](#quick-start) · [Evaluation results](#evaluation-results) · [Architecture](#architecture) · [API](#api)
+[Quick start](#quick-start) · [OCR setup](OCR_EVAL.md) · [Evaluation](#evaluation-results) · [Architecture](#architecture) · [API](#api) · [v2.9 release notes](RELEASE-v2.9.0.md)
 
-![Project Lens document library with five saved PDFs, multi-file upload and a sample project demo](docs/home-v24.webp)
-
-[Ask about several PDFs](#check-an-answer-against-the-pdf) · [Compare model answers](#model-comparison) · [Set up persistent storage](#local-document-library-v24) · [Retrieval benchmark](BENCHMARK.md)
+![Project Lens showing a scanned order and invoice with page citations for the coordinator, items, amount and deadline](docs/summary-v29.png)
 
 ## Read scans and summarize documents
 
-Enable [local English OCR](OCR_EVAL.md) for scanned PDF pages, JPEGs and PNGs. In Ask, expand **Document summary** to select [key excerpts with citations](SUMMARIES.md). Check each figure against its original page or image.
+In this fictional example, the order on page 1 lists six drafting tables. The invoice on page 2 shows **$1,275.00** due **March 15, 2027**. Select a citation to verify the wording and numbers in the original scan.
+
+Enable [local English OCR](OCR_EVAL.md) for scanned PDFs, JPEGs and PNGs. In **Ask**, expand **Document summary** and select **Generate summary**. The example above uses local excerpts with Ollama off. With Ollama on, the model [selects excerpts](SUMMARIES.md) from each file.
 
 ## Inspect a search
 
-After asking a PDF question, expand **Last PDF request** to see time spent on retrieval, ranking and generation. Check the returned pages and cache status alongside the request ID.
+After asking a document question, expand **Last document request** to see time spent on retrieval, ranking and generation. Check the returned pages and cache status alongside the request ID.
 
 In a [640-request benchmark](CACHE_BENCHMARK.md), caching reduced median retrieval time for repeated questions from **18.802 ms to 0.510 ms**. The same passages came back in the same order. This measurement excludes answer generation.
 
 See [observability and privacy settings](OBSERVABILITY.md) before enabling the query cache. It keeps up to 64 exact questions and their embeddings in server memory.
 
-## PDF retrieval settings
+## Document retrieval settings
 
-Select one or more PDFs and expand **Retrieval settings**. Start with TF-IDF, weighted fusion and coverage. Choose BM25 to change keyword scoring or RRF to combine ranks when embeddings are enabled. The optional neural image enables cross-encoder and evidence-aware ranking. Settings apply to new searches in Ask and Compare within this tab.
+Select one or more files and expand **Retrieval settings**. Start with TF-IDF, weighted fusion and coverage. Choose BM25 to change keyword scoring or RRF to combine ranks when embeddings are enabled. The optional neural image enables cross-encoder and evidence-aware ranking. Settings apply to new searches in Ask and Compare within this tab.
 
 [Settings and API](RETRIEVAL_UI.md) · [Docker setup and smoke tests](OBSERVABILITY.md#docker-checks-on-macos) · [BM25](BM25.md) · [RRF](RRF.md) · [Neural ranking](RERANK.md) · [Evidence rules](EVIDENCE_RANK.md)
 
@@ -45,7 +45,7 @@ python -m uvicorn app:app --port 8003
 
 Open [Project Lens](http://127.0.0.1:8003). Choose either source and uncheck **Generate with Ollama** to run a keyword search.
 
-- **Upload PDF** or drop a text-based PDF onto the page. Ask about a term in the document. Expand the results to open the matching pages.
+- **Upload file** or drop a text-based PDF onto the page. Ask about a term in the document. Expand the results to open the matching pages.
 - **Try a demo** searches [12 saved passages](notes.json) from four machine learning projects. Ask **Why did JSON parsing failures decrease?** The matching note describes how a longer sequence limit reduced truncation. Failures fell from 8 to 3 across 84 prompts.
 
 Only the selected source is searched. The demo links to the original GitHub projects and uses a local snapshot of their results.
@@ -80,7 +80,11 @@ docker run --rm -p 127.0.0.1:8003:8000 \
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
 
-### Local document library (v2.4)
+### Local document library
+
+![Project Lens library with an invoice image, an order image and a scanned PDF alongside the upload area](docs/home-v29.png)
+
+The screenshot shows the [OCR configuration](OCR_EVAL.md). The standard Docker command below supports text PDFs.
 
 With Docker Desktop and Ollama running on your Mac, stop any other Project Lens server using the same data folder. Run these commands from the project root.
 
@@ -97,7 +101,7 @@ docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
 
 1. Upload one or more text PDFs. Each file has its own 10 MB and 100 page limit. A file previously used only for caching needs one upload to save its original.
-2. Choose **Close PDF** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
+2. Choose **Close file** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
 3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. In **Ask**, the most recently updated chat opens automatically. Use the chat menu to switch conversations. Choose **Rename** to edit the saved title. Press Enter to save or Escape to cancel. Removing a name with × temporarily excludes it from follow-up context. Reopening the conversation restores context from the saved answer. **New chat** starts a blank conversation and saves it after the first response. **Delete chat** removes only that conversation after confirmation. Deleting a PDF removes all chats involving it.
 4. Uploading identical bytes under another name opens the existing entry. Different contents with the same name create separate entries.
 5. **Delete** requires confirmation and removes the original and metadata from this library and matching Project Lens vectors in the configured Chroma directory. Copies already open in another tab can remain visible until refreshed.
@@ -142,15 +146,11 @@ Select two PDFs in the library, click **Use selected**, and ask a question that 
 
 Qwen identifies Owen Kim and Rosa Diaz at Cedar Tool Library, then Leila Ford and Arun Shah at Alder Studio. Each paragraph links to the relevant page in its own report. Click a source label to inspect the passage and open the original PDF.
 
-![Qwen answers a question across two fictional reports with a separate page citation for each](docs/answer-v24.webp)
-
 ## Model comparison
 
-![Qwen and Llama identify Rosa Diaz as the permanent manager, with page links, response times and saved ratings](docs/compare-v24.webp)
+![Three questions about the Northbank scan ready to compare in Project Lens](docs/compare-v29.png)
 
-Both models answered six of seven questions in this session. The reviewer marked one answer per model as correct. The **100%** shown applies only to that single reviewed answer for each model.
-
-1. Select one or more PDFs or choose **Try a demo**, then open **Compare models**.
+1. Select one or more files or choose **Try a demo**, then open **Compare models**.
 2. Enter one question or paste up to 20 questions, one per line. The field starts empty for each new source. In group searches, file names label the evidence sent to the model.
 3. Click **Compare both**. Each pair shares one retrieval result. Click the document name and page number to inspect the evidence. In CSV exports, `[2]` refers to the second passage for that question.
 4. Expand the sources and rate each response **Correct**, **Partial** or **Incorrect**. Reviewed accuracy is the percentage of rated answers marked Correct. Partial and Incorrect ratings both count toward the denominator. Use **Export CSV** for a portable copy. Demo and temporary PDF results disappear on refresh or source change. Exports include the source text.
@@ -312,6 +312,7 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | --- | --- |
 | `GET /retrieval-options` | Read the server defaults and embedding and reranker availability flags. See [request overrides](RETRIEVAL_UI.md). |
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
+| `POST /summary` | Send one `document_id` and an optional `chat_model` to get cited excerpts. |
 | `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
 | `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |
 | `POST /documents/{key}/chats/search` | Send a JSON `query` (1–200 characters) to find matching chat titles and IDs for this exact selection. |
@@ -368,3 +369,7 @@ Run `python benchmark_roles.py --output /tmp/lens-roles.json` with both Ollama m
 Ask and Compare can fall back to quoted passages after validation rejects an answer or a response leaves out an appointment. Recovery recognizes simple two-part names and explicit interim, temporary, acting or permanent manager/director statements. A named role must have a unique match. A general permanent appointment question needs one clear appointment per represented document. The check is limited to retrieved passages and supported wording. It cannot resolve every possible conflict. Salary questions are outside the recovery rules.
 
 To replay a saved role report, run `python benchmark_roles.py --replay /tmp/lens-roles-after.json --output /tmp/lens-roles-replay.json`. This reapplies recovery to saved final responses with the same passages. It keeps the original response times and makes no new model calls. Use a separate output path. For a fresh run, omit `--replay` and its argument. Counts separate generated responses, recovered excerpts and abstentions. These counts describe how answers were produced. Review each claim and its citations before scoring correctness.
+
+## Further reading
+
+[Engineering notes](ENGINEERING.md) · [Retrieval benchmark](BENCHMARK.md) · [Releases](https://github.com/AliHamzaraja/project-lens/releases)
