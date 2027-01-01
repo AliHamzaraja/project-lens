@@ -53,9 +53,20 @@ def _append_chunks(chunks, number, text, mode):
 
 def extract(raw, page_lines=None, tables=None, ocr_pages=None):
     if len(raw) > MAX_BYTES:
-        raise HTTPException(413, "Choose a PDF under 10 MB.")
+        raise HTTPException(413, "Choose a file up to 10 MB.")
+    if pdf_ocr.image_type(raw):
+        text = pdf_ocr.recognize(raw, 1, monotonic() + 30)
+        if not text.strip():
+            raise HTTPException(422, "No readable text found. Try a clearer photo with printed English text.")
+        if page_lines is not None:
+            page_lines[1] = [s.strip() for s in text.splitlines() if s.strip()]
+        if ocr_pages is not None:
+            ocr_pages.append(1)
+        chunks = []
+        _append_chunks(chunks, 1, text, chunk_mode())
+        return 1, [], chunks
     if not raw.startswith(b"%PDF-"):
-        raise HTTPException(422, "Choose a valid PDF file.")
+        raise HTTPException(422, "Choose a valid PDF, JPEG or PNG file.")
     mode = chunk_mode()
     try:
         reader = PdfReader(BytesIO(raw))
@@ -211,6 +222,7 @@ class Document:
     def __init__(self, raw, name, embed=None, *, cache_dir=None, model=None):
         self.page_lines = {}
         tables = {}
+        self.is_image = bool(pdf_ocr.image_type(raw))
         self.ocr_pages = []
         self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables, self.ocr_pages)
         self.tables = pdf_tables.locate(tables, self.chunks)
@@ -375,6 +387,8 @@ class Document:
             page, body = self.chunks[i]
             hits.append(dict(title=f"{self.name} · Page {page}", text=body,
                              page=page, score=round(float(scores[i]), 3), method=method))
+            if self.is_image:
+                hits[-1]["image"] = True
             if page in self.ocr_pages:
                 hits[-1]["ocr"] = True
             if i in self.tables:

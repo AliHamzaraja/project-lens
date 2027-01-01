@@ -846,15 +846,28 @@ def list_documents():
 def original_pdf(key: str):
     if not LIBRARY:
         raise HTTPException(404, "Document storage is disabled.")
-    return Response(LIBRARY.original(key), media_type="application/pdf", headers={
-        "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="document.pdf"',
+    raw = LIBRARY.original(key)
+    mime = pdf_ocr.image_type(raw) or "application/pdf"
+    extension = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf"}[mime]
+    return Response(raw, media_type=mime, headers={
+        "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="document.{extension}"',
         "X-Content-Type-Options": "nosniff"})
 
 
 @app.post("/documents")
 def upload(file: UploadFile):
     raw = file.file.read(pdf_search.MAX_BYTES + 1)
-    name = Path(file.filename or "Document.pdf").name[:120]
+    if len(raw) > pdf_search.MAX_BYTES:
+        raise HTTPException(413, "Choose a file up to 10 MB.")
+    path = Path(file.filename or "Document.pdf")
+    suffix = path.suffix.lower()
+    image = pdf_ocr.image_type(raw)
+    if image or suffix in (".jpg", ".jpeg", ".png"):
+        if not image or image != {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}.get(suffix):
+            raise HTTPException(422, "Image contents must match the JPG, JPEG or PNG extension.")
+        name = path.stem[:120-len(suffix)] + path.suffix
+    else:
+        name = path.name[:120]
     if LIBRARY:
         return LIBRARY.add(raw, name, build_pdf)
     doc = build_pdf(raw, name)
@@ -897,7 +910,7 @@ def _ask_pdf(query):
     if isinstance(doc, PdfGroup):
         if not hits:
             return dict(mode="abstained", answer=salary_notice(query.question) or "No matching passages in the selected PDFs.", sources=[])
-        result = dict(mode="search", answer="Matching PDF passages", sources=hits)
+        result = dict(mode="search", answer="Matching passages", sources=hits)
         if query.generate:
             try:
                 calc = pdf_group.schedule(query.question, hits) or pdf_group.arithmetic(query.question, hits)
@@ -922,7 +935,7 @@ def _ask_pdf(query):
     if not hits:
         return dict(mode="abstained", answer=salary_notice(query.question) or unknown, sources=[])
     if not query.generate:
-        return dict(mode="search", answer="Matching PDF passages", sources=hits)
+        return dict(mode="search", answer="Matching passages", sources=hits)
     calc = pdf_math.calculate(query.question, hits)
     if calc:
         return dict(mode="calculated", reason="paired_counts", sources=hits,
@@ -940,7 +953,7 @@ def _ask_pdf(query):
     try:
         result = answer_with_model(query, hits)
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
-        return dict(mode="offline", answer="Local generator unavailable. Showing PDF passages.", sources=hits)
+        return dict(mode="offline", answer="Local generator unavailable. Showing passages.", sources=hits)
     if result["mode"] == "abstained":
         result["answer"] = salary_notice(query.question) or ("I found related text but couldn't verify the citations. See the passages below."
                             if result.get("reason") == "citation_error" else
