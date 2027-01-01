@@ -55,6 +55,49 @@ def candidates(doc):
     return rows, partial
 
 
+# Only format complete statements. Keep unfamiliar wording and caveats intact.
+FIELDS = (
+    ("Order number", r"(?:equipment |purchase |sales |work )?order(?: number)?[ :#]+([\w-]*\d[\w-]*)"),
+    ("Invoice number", r"invoice(?: number)?[ :#]+([\w-]*\d[\w-]*)"),
+    ("Project coordinator", r"(?:the )?project coordinator(?: is|:)? +([\w’' -]+)"),
+    ("Items ordered", r"(?:the [\w’-]+|we) ordered (.+)"),
+    ("Total due", r"(?:the )?(?:total(?: amount)?|balance|amount) due(?: is|:)? +([$£€] ?[\d,]+(?:\.\d{2})?)"),
+    ("Payment deadline", r"payment (?:is )?due (?:on )?([A-Za-z]+ \d{1,2},? \d{4}|\d{4}-\d{2}-\d{2})"),
+)
+SAMPLE = re.compile(r"^(?:[^/]{1,45} / )?FICTIONAL OCR SAMPLE\s+", re.I)
+
+
+def format_excerpt(text, lines):
+    """Use existing OCR line boundaries to separate headings from selected facts."""
+    clean = SAMPLE.sub("", text)
+    parts = []
+    rest = clean
+    for line in lines:
+        if rest.startswith(line + " "):
+            parts.append(line)
+            rest = rest[len(line)+1:]
+    parts.append(rest)
+    parsed = []
+    for part in parts:
+        for label, pattern in FIELDS:
+            match = re.fullmatch(pattern, part.removesuffix("."), re.I)
+            if match:
+                parsed.append((label, match[1]))
+                break
+        else:
+            parsed.append((None, part))
+    # Preserve continuous prose if OCR wrapped a sentence across lines.
+    if not parsed[-1][0] or any(not label for label, _ in parsed[1:]):
+        return [(None, clean)]
+    if len(parsed) > 1 and not parsed[0][0]:
+        heading = parsed[0][1]
+        if heading.lower() == "payment details":
+            parsed.pop(0)
+        elif not re.fullmatch(r"[\w &'’.-]{1,55}", heading):
+            return [(None, clean)]
+    return parsed
+
+
 def summarize(doc, select=None):
     rows, partial = candidates(doc)
     if not rows:
@@ -80,7 +123,13 @@ def summarize(doc, select=None):
         ids = sorted(range(1, len(rows)+1),
                      key=lambda i: (i != 1, not FACT.search(rows[i-1][1]), i))[:6]
     items = []
-    for i in ids:
+    sample = False
+    for i in sorted(ids, key=lambda n: rows[n-1][0]):
         page, text = rows[i-1]
-        items.append(dict(page=page, text=text, ocr=page in doc.ocr_pages))
-    return dict(items=items, partial=partial, mode=mode)
+        sample |= bool(SAMPLE.match(text))
+        for label, value in format_excerpt(text, doc.page_lines[page]):
+            item = dict(page=page, text=value, ocr=page in doc.ocr_pages)
+            if label:
+                item["label"] = label
+            items.append(item)
+    return dict(items=items, partial=partial, mode=mode, sample=sample)

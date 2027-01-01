@@ -17,6 +17,23 @@ RULES = {
 
 
 def classify(chunks):
+    """Require distinct, independently classified pages for a mixed label."""
+    pages = {}
+    for page, text in chunks:
+        group = pages.setdefault(page, [])
+        if len(group) < 4:
+            group.append((page, text))
+    labels = []
+    for page in sorted(pages):
+        label = _classify(pages[page])
+        if label != "Other" and label not in labels:
+            labels.append(label)
+    if len(labels) > 1:
+        return "Mixed · " + " + ".join(labels)
+    return _classify(chunks)
+
+
+def _classify(chunks):
     head = " ".join(text for _, text in chunks[:4]).lower()[:3000]
     scores = {}
     for label, (anchor, *signals) in RULES.items():

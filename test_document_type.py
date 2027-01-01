@@ -52,3 +52,10 @@ class DocumentTypeTests(unittest.TestCase):
         lib.delete(key)
         with lib.database() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM document_types").fetchone()[0], 0)
+
+    def test_mixed_needs_independent_pages(self):
+        order = "Work order 27. Quantity 2."
+        invoice = "Invoice 301. Total due $2."
+        self.assertEqual(classify([(1, order), (2, order), (3, invoice)]), "Mixed · Order + Invoice")
+        self.assertFalse(classify([(1, order), (1, invoice)]).startswith("Mixed"))
+        self.assertEqual(classify([(1, order), (2, "Ask about an invoice.")]), "Order")

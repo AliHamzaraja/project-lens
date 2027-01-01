@@ -13,3 +13,9 @@ POST /summary accepts one document_id and an optional chat_model (qwen2.5:7b or 
 - Select Northbank_Order.jpg and Northbank_Payment.png. Check each citation opens its own image. Check that the order lists Mia Chen and six drafting tables, and the invoice shows $1,275.00 due March 15, 2027.
 - Switch to Northbank_Scan.pdf. Confirm the prior summary disappears and page citations open the corresponding pages.
 - Uncheck Generate with Ollama and regenerate. Verify local mode and confirm the chat history is unchanged.
+
+## Fields and mixed files
+
+Recognized statements can appear as labeled values. Each value keeps the original image or page citation. Unrecognized passages remain excerpts. Selected pages are grouped in page order. A fictional OCR sample banner is shown once as a note.
+
+A mixed label requires different supported types on separate pages. The label is an estimate. Regenerate a summary after upgrading to refresh existing labels without deleting files or chats.

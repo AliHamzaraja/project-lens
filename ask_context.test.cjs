@@ -198,3 +198,18 @@ test('lazy types update once without rebuilding the selection or changing a late
   assert.equal(meta.textContent,line.textContent);
   assert.equal(box.checked,false);
 });
+
+test('a summary refresh replaces a previously saved Other label',async()=>{
+  const code=script.slice(script.indexOf('async function refreshDocumentTypes'),script.indexOf('async function refreshLibrary'));
+  const item={document_id:'a',document_type:'Other'};
+  const meta={textContent:'Other · 2 pages'},line={...meta};
+  const box={item,closest:()=>({querySelector:()=>({querySelector:()=>line})})};
+  const ctx={doc:{...item},choices:()=>[box],$:()=>meta,request:async()=>({
+    enabled:true,documents:[{document_id:'a',document_type:'Mixed · Order + Invoice'}]
+  })};
+  const refresh=vm.runInNewContext(code+';refreshDocumentTypes',ctx);
+  await refresh(true);
+  await refresh(true);
+  assert.equal(line.textContent,'Mixed · Order + Invoice · 2 pages');
+  assert.equal(meta.textContent,line.textContent);
+});

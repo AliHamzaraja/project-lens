@@ -16,8 +16,8 @@ class SummaryTests(unittest.TestCase):
         self.doc.page_lines[2] = ["Due March 15."]
         result = summarize(self.doc, lambda _: '{"ids":[2,2,0,-1,3,true,"4",99],"text":"invented"}')
         self.assertEqual(result["items"], [
-            dict(text="Due March 15.", page=2, ocr=False),
-            dict(text="Total due is $1,275.00.", page=1, ocr=True)])
+            dict(label="Total due", text="$1,275.00", page=1, ocr=True),
+            dict(text="Due March 15.", page=2, ocr=False)])
 
     def test_bad_model_output(self):
         for value in ('bad', '{}', 'null', '{"ids":[]}', '{"ids":["fake"]}'):
@@ -61,3 +61,19 @@ class SummaryTests(unittest.TestCase):
         result = summarize(self.doc)
         self.assertEqual(len(result["items"]), 2)
         self.assertFalse(result["partial"])
+
+    def test_fields_keep_source_and_number(self):
+        self.doc.page_lines = {1: ["TEST / FICTIONAL OCR SAMPLE", "Payment details",
+                                   "Invoice 0079", "The total amount due is $42.08.",
+                                   "Payment is due on June 4, 2028."]}
+        data = summarize(self.doc)
+        self.assertTrue(data["sample"])
+        self.assertEqual([(i["label"], i["text"]) for i in data["items"]],
+                         [("Invoice number", "0079"), ("Total due", "$42.08"),
+                          ("Payment deadline", "June 4, 2028")])
+        self.assertTrue(all(i["page"] == 1 and i["ocr"] for i in data["items"]))
+
+    def test_caveats_preserved(self):
+        for sentence in ("The total due is $12.00 if approved.", "Payment is not due on April 1, 2027."):
+            self.doc.page_lines = {1: [sentence]}
+            self.assertEqual(summarize(self.doc)["items"][0]["text"], sentence)
