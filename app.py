@@ -972,6 +972,8 @@ def compare(query: Comparison):
     retrieval_label = "Hybrid · " + DENSE if DENSE else "TF-IDF"
     if doc and pdf_search.lexical_mode() == "bm25":
         retrieval_label = "Hybrid · BM25 + " + DENSE if DENSE else "BM25"
+    if doc and DENSE and pdf_search.fusion_mode() == "rrf":
+        retrieval_label += " · RRF"
     result = dict(table_citation=policy if is_cell else "not_applicable",
                 arithmetic_citation=policy if calculation else "not_applicable",
                 calculation=calculation, question=question, source=doc.name if doc else "Project notes",

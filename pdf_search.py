@@ -141,6 +141,26 @@ def evidence_span(question, text):
     return None
 
 
+RRF_K = 60
+
+
+def fusion_mode():
+    mode = os.getenv("LENS_FUSION", "weighted")
+    if mode not in ("weighted", "rrf"):
+        raise ValueError("LENS_FUSION must be weighted or rrf")
+    return mode
+
+
+def reciprocal_rank_fusion(lexical, dense):
+    """Rank all chunks within one PDF. Exact ties share their best rank."""
+    def contribution(values):
+        ranks = 1 + np.searchsorted(np.sort(-values), -values)
+        return 1.0 / (RRF_K + ranks)
+
+    # Scale both first-place votes to 1 for display, preserving order.
+    return (contribution(lexical) + contribution(dense)) * ((RRF_K + 1) / 2)
+
+
 def lexical_mode():
     mode = os.getenv("LENS_LEXICAL", "tfidf")
     if mode not in ("tfidf", "bm25"):
@@ -181,6 +201,7 @@ class Document:
         self.name = name
         texts = [text for _, text in self.chunks]
         self.lexical_mode = lexical_mode()
+        self.fusion = fusion_mode()
         factory = CountVectorizer if self.lexical_mode == "bm25" else TfidfVectorizer
         self.vectorizer = factory(stop_words="english", ngram_range=(1, 2),
                                   token_pattern=TOKEN, preprocessor=normalize_terms)
@@ -294,7 +315,14 @@ class Document:
 
         if spans or lexical.max() >= MIN_LEXICAL:
             scores = lexical if dense is None else .55 * lexical + .45 * dense
-            ranked = [i for i in np.argsort(-scores) if i in spans or lexical[i] >= MIN_LEXICAL]
+            if dense is not None and self.fusion == "rrf":
+                weighted = scores
+                scores = reciprocal_rank_fusion(lexical, dense)
+                # Break fused ties by the previous blend, then by chunk order.
+                order = np.lexsort((-weighted, -scores))
+            else:
+                order = np.argsort(-scores)
+            ranked = [i for i in order if i in spans or lexical[i] >= MIN_LEXICAL]
             limit = 10 if pdf_rank.MODE == "cross" else 3
             indices = sorted(ranked, key=lambda i: i not in spans)[:limit]
         else:
