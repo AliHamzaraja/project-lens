@@ -969,11 +969,14 @@ def compare(query: Comparison):
     if hits:
         jobs = [comparison_pool.submit(run_model, question, hits, model, policy == "auto") for model in MODELS]
         rows = [job.result() for job in jobs]
+    retrieval_label = "Hybrid · " + DENSE if DENSE else "TF-IDF"
+    if doc and pdf_search.lexical_mode() == "bm25":
+        retrieval_label = "Hybrid · BM25 + " + DENSE if DENSE else "BM25"
     result = dict(table_citation=policy if is_cell else "not_applicable",
                 arithmetic_citation=policy if calculation else "not_applicable",
                 calculation=calculation, question=question, source=doc.name if doc else "Project notes",
                 sources=hits, results=rows, retrieval_seconds=retrieval,
-                retrieval=("Hybrid · " + DENSE if DENSE else "TF-IDF") + (
+                retrieval=retrieval_label + (
                     " · cross-encoder" if doc and pdf_rank.MODE == "cross" else
                     " · coverage" if grouped and pdf_rank.MODE == "coverage" else ""),
                 seconds=round(perf_counter() - start, 3))

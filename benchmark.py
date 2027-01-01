@@ -250,7 +250,8 @@ if __name__ == "__main__":
         report["config"] = {key: os.getenv(key) for key in
                             ("EMBED_MODEL", "LENS_RANK", "LENS_CHUNKS", "RERANK_MODEL")}
         report["config"].update(suite=args.suite, k=args.k, reverse=args.reverse, LENS_RANK=os.getenv("LENS_RANK", "coverage"),
-                                LENS_CHUNKS=os.getenv("LENS_CHUNKS", "sentence"))
+                                LENS_CHUNKS=os.getenv("LENS_CHUNKS", "sentence"),
+                                LENS_LEXICAL=os.getenv("LENS_LEXICAL", "tfidf"))
     print(json.dumps(report["summary"], indent=2))
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")

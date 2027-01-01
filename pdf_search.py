@@ -10,7 +10,7 @@ import vector_store
 import numpy as np
 from fastapi import HTTPException
 from pypdf import PdfReader
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -141,6 +141,37 @@ def evidence_span(question, text):
     return None
 
 
+def lexical_mode():
+    mode = os.getenv("LENS_LEXICAL", "tfidf")
+    if mode not in ("tfidf", "bm25"):
+        raise ValueError("LENS_LEXICAL must be tfidf or bm25")
+    return mode
+
+
+class BM25:
+    """Sparse BM25 over one PDF. Store term weights once per document."""
+    def __init__(self, counts, k1=1.2, b=0.75):
+        n = counts.shape[0]
+        df = counts.getnnz(axis=0)
+        self.idf = np.log1p((n - df + 0.5) / (df + 0.5))
+        self.ceiling = (k1 + 1) * self.idf
+        lengths = np.asarray(counts.sum(axis=1)).ravel()
+        norm = k1 * (1 - b + b * lengths / lengths.mean())
+        weights = counts.astype(float).tocsr()
+        weights.data *= self.ceiling[weights.indices] / (
+            weights.data + np.repeat(norm, np.diff(weights.indptr)))
+        self.weights = weights
+
+    def score(self, query):
+        # Count distinct in-vocabulary query features once. The query-specific
+        # upper bound keeps lexical scores comparable with dense cosine scores.
+        cols = query.indices
+        if not len(cols):
+            return np.zeros(self.weights.shape[0])
+        raw = np.asarray(self.weights[:, cols].sum(axis=1)).ravel()
+        return raw / self.ceiling[cols].sum()
+
+
 class Document:
     def __init__(self, raw, name, embed=None, *, cache_dir=None, model=None):
         self.page_lines = {}
@@ -149,10 +180,13 @@ class Document:
         self.tables = pdf_tables.locate(tables, self.chunks)
         self.name = name
         texts = [text for _, text in self.chunks]
-        self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2),
-                                          token_pattern=TOKEN, preprocessor=normalize_terms)
+        self.lexical_mode = lexical_mode()
+        factory = CountVectorizer if self.lexical_mode == "bm25" else TfidfVectorizer
+        self.vectorizer = factory(stop_words="english", ngram_range=(1, 2),
+                                  token_pattern=TOKEN, preprocessor=normalize_terms)
         try:
-            self.index = self.vectorizer.fit_transform(texts)
+            matrix = self.vectorizer.fit_transform(texts)
+            self.index = BM25(matrix) if self.lexical_mode == "bm25" else matrix
         except ValueError as error:
             raise HTTPException(422, "No searchable words in this document.") from error
         self.embed = embed
@@ -211,7 +245,10 @@ class Document:
             return []
 
         def similarity(text):
-            return cosine_similarity(vectorizer.transform([text]), self.index)[0]
+            query = vectorizer.transform([text])
+            if self.lexical_mode == "bm25":
+                return self.index.score(query)
+            return cosine_similarity(query, self.index)[0]
 
         lexical = similarity(question)
         method = "hybrid" if self.dense is not None else "keyword"
