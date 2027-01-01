@@ -560,7 +560,7 @@ async function showSource(next,localFile,demo=false){
   clearPDF.textContent=demoMode?'Exit demo':doc?.ids?'Close selection':doc?.saved?'Close file':'Remove file';
   $('#source').textContent=doc?doc.name:'Demo · Project notes';
   const cacheLabel={saved:' · Embeddings saved locally',reused:' · Saved embeddings reused'};
-  $('#meta').textContent=doc?doc.pages+(doc.pages===1?' page':' pages')+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.ocr_pages?.length?' · OCR on pages '+doc.ocr_pages.join(', '):'')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
+  $('#meta').textContent=doc?(doc.document_type?doc.document_type+' · ':'')+doc.pages+(doc.pages===1?' page':' pages')+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.ocr_pages?.length?' · OCR on pages '+doc.ocr_pages.join(', '):'')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
   pick.textContent=doc&&!doc.saved?'Replace file':'Upload file ↑';
   input.placeholder=doc?.ids?'Ask about the selected files…':doc?'Ask a question about this document…':'Ask about the demo notes…';
   switchView(comparing);
@@ -601,7 +601,7 @@ async function activateItems(items,files){
   const ids=items.map(x=>x.document_id).sort();
   const total=field=>items.reduce((n,x)=>n+x[field],0);
   await showSource({saved:true,document_id:ids.join('~'),ids,
-    name:items.map(x=>x.name).join(' · '),pages:total('pages'),chunks:total('chunks'),skipped:[]},files);
+    filenames:items.map(x=>x.name),name:items.map(x=>x.name).join(' · '),pages:total('pages'),chunks:total('chunks'),skipped:[]},files);
 }
 function uploadBlob(f){
   const mime=/[.]png$/i.test(f.name)?'image/png':/[.]jpe?g$/i.test(f.name)?'image/jpeg':'application/pdf';
@@ -665,6 +665,21 @@ function sourceName(s){
   const title=(s.title||'').replace(/(?:\s*·\s*Page\s+\d+)+\s*$/i,'');
   return (s.filename||title||'Document').replace(/\.(pdf|jpe?g|png)$/i,'').replace(/_/g,' ');
 }
+function displayEvidence(data, filenames=[]){
+  if(!data.sources?.length)return data;
+  const marker=' No matching passages in ';
+  const answer=data.answer||'';
+  if(data.missing?.length){
+    const suffix=marker+data.missing.join(', ')+'.';
+    return answer.endsWith(suffix)?{...data,answer:answer.slice(0,-suffix.length)}:data;
+  }
+  // Older chats stored the notice as part of the answer. Only move known filenames.
+  const pos=answer.lastIndexOf(marker);
+  if(pos<=0||!answer.endsWith('.')||filenames.length<2)return data;
+  const missing=answer.slice(pos+marker.length,-1).split(', ');
+  if(!missing.every(name=>filenames.includes(name)))return data;
+  return {...data,answer:answer.slice(0,pos),missing};
+}
 function presentSources(node,sources,cards,group){
   const raw=node.textContent.replace(/^(yes|no|not established|unclear)[.,]?\s*(\[\d+\])\.?\s+([^[]+)$/i,
     (_,verdict,ref,rest)=>verdict+'. '+rest.trim()+' '+ref);
@@ -722,6 +737,7 @@ function showPassages(turn, data){
   group.open=data.mode!=='generated' && data.mode!=='extractive';
   const count=data.sources.length;
   group.append(block('summary','',count+' source passage'+(count===1?'':'s')));
+  if(data.missing?.length)group.append(block('p','muted','No matching passages in '+data.missing.join(', ')+'.'));
   const cards=[];
   data.sources.forEach((s,i)=>{
     const card=document.createElement('article');
@@ -930,7 +946,7 @@ historyField.oninput=()=>{
 function chatSnapshot(title,documents,turns){
   return {title,documents,turns:turns.map(({original,search,at,seconds,data})=>({
     question:original,search,at,seconds,model:data.chat_model||null,mode:data.mode,
-    answer:data.answer,sources:(data.sources||[]).map((s,i)=>({
+    answer:data.answer,...(data.missing?.length?{missing:data.missing}:{}),sources:(data.sources||[]).map((s,i)=>({
       number:i+1,document:sourceName(s),page:s.page??null
     }))
   }))};
@@ -943,6 +959,7 @@ function chatMarkdown(chat){
     lines.push('## Question '+(i+1),literal(t.question));
     if(t.search!==t.question)lines.push('**Searched for**',literal(t.search));
     lines.push('**Response**',literal([t.at,t.model,t.mode,t.seconds+' s'].filter(Boolean).join(' · ')),literal(t.answer));
+    if(t.missing?.length)lines.push('**Files without matching passages**',literal(t.missing.join(', ')));
     if(t.sources.length)lines.push('**Retrieved sources**',literal(t.sources.map(s=>
       '['+s.number+'] '+s.document+(s.page?' · Page '+s.page:'')).join('\n')));
   });
@@ -988,7 +1005,8 @@ function updateChatTools(){
   $('#newChat').hidden=!activeChat;
 }
 function finishTurn(turn,reply,byline,item,previous){
-  const {data,seconds,search,at}=item;
+  const {seconds,search,at}=item;
+  const data=displayEvidence(item.data,doc?.filenames);
   byline.textContent='PROJECT LENS · '+labelFor(data)+' · '+seconds.toFixed(2)+' s'+
     (at?' · '+shortTime(at):'')+(data.retrieval?' · '+retrievalLabel(data.retrieval):'');
   reply.textContent=data.mode==='calculated'?readableSchedule(data.answer):data.answer;
@@ -1113,6 +1131,7 @@ $('form').onsubmit=async e=>{
         ...(save?{original:question,chat_id:activeChat}:{})})});
     if(id!==seq)return;
     if(save){
+      refreshDocumentTypes();
       chatTurns.push(result.turn);
       activeChat=result.chat.id;
       chatList=[result.chat,...chatList.filter(c=>c.id!==activeChat)];
@@ -1340,7 +1359,7 @@ function displayRun(data){
  head.append(block('span','tag','Question '+runs.length+(data.at?' · '+new Date(data.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'')),block('small','',data.retrieval+' · Retrieval '+data.retrieval_seconds.toFixed(3)+' s · Total '+data.seconds.toFixed(2)+' s'));
  box.append(head,block('h3','',data.question));
  if(groupKey(data)!=='not_applicable')box.append(block('small','muted',groupLabels[groupKey(data)]));
- if(data.missing?.length)box.append(block('p','muted','No matching passages in '+data.missing.join(', ')+'.'));
+ if(data.missing?.length&&(!data.results.length||!data.sources.length))box.append(block('p','muted','No matching passages in '+data.missing.join(', ')+'.'));
  if(data.delay_excerpt){
    const note=block('div','evidence','');
    note.append(block('strong','','From the report · separate from model answers'),
@@ -1406,7 +1425,7 @@ function displayRun(data){
                block('div','',focus.quote));
    box.append(note);
   }
-  showPassages(box,{sources:data.sources,mode:'generated'});
+  showPassages(box,{sources:data.sources,missing:data.missing,mode:'generated'});
  }
  $('#runs').prepend(box);
 }
@@ -1430,6 +1449,7 @@ $('#run').onclick=async()=>{
    const data=await request('/compare',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({question,...batchSource,table_citation:policy,preset:submittedPreset})});
    data.preset=submittedPreset;data.at??=new Date().toISOString();
+   if(!done&&doc?.saved)refreshDocumentTypes();
    if(!done){activeIndex=runs.length;flaggedOnly=false}
    runs.push(data);done++;displayRun(data);summary();
    if(stopping)break;
@@ -1531,6 +1551,34 @@ applyGroup.onclick=async()=>{
     notice.textContent='';await refreshLibrary();
   }catch(e){notice.textContent=e.message}finally{busy(false)}
 };
+// Older library entries acquire their type when first indexed during a search.
+async function refreshDocumentTypes(){
+  const source=doc;
+  const ids=new Set(source.ids||[source.document_id]);
+  if(!choices().some(({item})=>ids.has(item.document_id)&&!item.document_type))return;
+  try{
+    const state=await request('/documents',{cache:'no-store'});
+    if(doc!==source||!state.enabled)return;
+    const types=new Map(state.documents.map(item=>[item.document_id,item.document_type]));
+    const current=types.get(source.document_id);
+    if(!source.ids&&current&&!source.document_type){
+      $('#meta').textContent=current+' · '+$('#meta').textContent;
+    }
+    for(const check of choices()){
+      const item=check.item, type=types.get(item.document_id);
+      if(!type||item.document_type||!ids.has(item.document_id))continue;
+      const info=check.closest('.savedRow').querySelector('.savedInfo');
+      const line=info.querySelector('small');
+      line.textContent=type+' · '+line.textContent;
+      info.title='Estimated type from document text · '+type;
+      item.document_type=type;
+    }
+    if(!source.ids&&current)source.document_type=current;
+  }catch{
+    // A library refresh failure should never hide a completed answer.
+    console.warn('Could not refresh document types.');
+  }
+}
 async function refreshLibrary(){
   const state=await request('/documents',{cache:'no-store'});
   library.hidden=toggle.hidden=!state.enabled;
@@ -1555,8 +1603,9 @@ async function refreshLibrary(){
     const info=block('div','savedInfo','');
     const date=new Date(item.uploaded_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
     info.append(block('strong','',item.name),block('small','',[
-      item.pages+(item.pages===1?' page':' pages'),item.chunks+(item.chunks===1?' passage':' passages')+(item.ocr_pages?.length?' · OCR':'')
+      (item.document_type?item.document_type+' · ':'')+item.pages+(item.pages===1?' page':' pages'),item.chunks+(item.chunks===1?' passage':' passages')+(item.ocr_pages?.length?' · OCR':'')
     ].join(' · ')),block('small','',date));
+    if(item.document_type)info.title='Estimated type from document text · '+item.document_type;
     const open=block('button','openSaved','');
     open.innerHTML='<svg width="20" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l6 6v14H5z M14 2v6h6 M9 12h7 M9 16h5"/></svg>';
     open.append(info);

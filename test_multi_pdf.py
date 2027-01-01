@@ -35,6 +35,14 @@ class MultiPdfTests(unittest.TestCase):
         self.assertIn("No matching passages in", data["answer"])
         self.assertEqual([h["document_id"] for h in data["sources"]], [self.a])
 
+    def test_partial_chat_stores_coverage_separately(self):
+        query = dict(self.query, original=self.query["question"], document_ids=[self.a, self.c])
+        data = client.post("/chat", json=query).json()["turn"]["data"]
+        self.assertNotIn("No matching passages in", data["answer"])
+        self.assertEqual(len(data["missing"]), 1)
+        self.assertIn("demo.pdf", data["missing"][0])
+        self.assertEqual(data["sources"][0]["document_id"], self.a)
+
     def test_group_citation_coverage(self):
         with patch.object(app.pdf_math, "calculate", side_effect=AssertionError), patch.object(app, "ollama") as llm:
             for answer, mode in [("Fruit [1]", "abstained"), ("Fruit [1, 2]", "generated"),

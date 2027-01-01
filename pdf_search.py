@@ -6,6 +6,7 @@ import re
 import os
 import pdf_rank
 import pdf_ocr
+import document_type
 from time import monotonic
 import lens_trace
 import pdf_tables
@@ -227,6 +228,7 @@ class Document:
         self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables, self.ocr_pages)
         self.tables = pdf_tables.locate(tables, self.chunks)
         self.name = name
+        self.document_type = document_type.classify(self.chunks)
         texts = [text for _, text in self.chunks]
         self.lexical_mode = lexical_mode()
         self.fusion = fusion_mode()

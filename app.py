@@ -872,7 +872,7 @@ def upload(file: UploadFile):
         return LIBRARY.add(raw, name, build_pdf)
     doc = build_pdf(raw, name)
     return dict(document_id=pdf_search.save(doc), name=name, pages=doc.pages,
-                skipped=doc.skipped, ocr_pages=doc.ocr_pages, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
+                document_type=doc.document_type, skipped=doc.skipped, ocr_pages=doc.ocr_pages, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
 
 
 @app.delete("/documents/{key}")
@@ -930,7 +930,10 @@ def _ask_pdf(query):
                     return result
                 result["answer"] = "Could not verify an answer across the selected PDFs."
         if doc.missing:
-            result["answer"] += " No matching passages in " + ", ".join(doc.missing) + "."
+            result["missing"] = list(doc.missing)
+            # Keep the historical /ask text for API clients. Chat renders coverage separately.
+            if not isinstance(query, ChatQuery):
+                result["answer"] += " No matching passages in " + ", ".join(doc.missing) + "."
         return result
     if not hits:
         return dict(mode="abstained", answer=salary_notice(query.question) or unknown, sources=[])
