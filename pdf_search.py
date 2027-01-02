@@ -6,6 +6,7 @@ import re
 import os
 import pdf_rank
 import pdf_ocr
+import text_formats
 import document_type
 from time import monotonic
 import lens_trace
@@ -225,7 +226,15 @@ class Document:
         tables = {}
         self.is_image = bool(pdf_ocr.image_type(raw))
         self.ocr_pages = []
-        self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables, self.ocr_pages)
+        self.sectioned = text_formats.suffix(name) in text_formats.MIME
+        if self.sectioned:
+            groups = text_formats.sections(raw, name)
+            self.pages, self.skipped, self.chunks = len(groups), [], []
+            for n, lines in enumerate(groups, 1):
+                self.page_lines[n] = lines
+                _append_chunks(self.chunks, n, "\n".join(lines), chunk_mode())
+        else:
+            self.pages, self.skipped, self.chunks = extract(raw, self.page_lines, tables, self.ocr_pages)
         self.tables = pdf_tables.locate(tables, self.chunks)
         self.name = name
         self.document_type = document_type.classify(self.chunks)
@@ -389,6 +398,8 @@ class Document:
             page, body = self.chunks[i]
             hits.append(dict(title=f"{self.name} · Page {page}", text=body,
                              page=page, score=round(float(scores[i]), 3), method=method))
+            if self.sectioned:
+                hits[-1].update(section=page, title=f"{self.name} · Section {page}")
             if self.is_image:
                 hits[-1]["image"] = True
             if page in self.ocr_pages:

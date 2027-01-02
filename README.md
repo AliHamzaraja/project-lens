@@ -2,11 +2,40 @@
 
 **Ask questions about your documents and check each answer against the original page or image.**
 
-Project Lens runs locally. Search PDFs, use English OCR for scans and images, or compare Qwen and Llama on the same passages.
+Project Lens runs locally. Search PDFs, Word documents, text and Markdown, use English OCR for scans and images, or compare Qwen and Llama on the same passages.
 
 [Quick start](#quick-start) · [OCR setup](OCR_EVAL.md) · [Evaluation](#evaluation-results) · [Architecture](#architecture) · [API](#api) · [v2.9 release notes](RELEASE-v2.9.0.md)
 
 ![Project Lens showing a scanned order and invoice with page citations for the coordinator, items, amount and deadline](docs/summary-v29.png)
+
+## Preview live drafts
+
+In **Ask**, enable **Generate with Ollama** and **Preview live draft** to see text as it arrives.
+The preview is off by default. It can contain unsupported claims or invalid citations. A retry
+clears the draft. Only the final result goes into saved chats and exports. Calculations,
+structured evidence checks and direct excerpts can skip the preview. Compare and summaries
+keep their existing behavior.
+
+POST to `/ask/stream` or `/chat/stream` with the usual Ask or Chat request body.
+Each line of the NDJSON response is a JSON object. A `start` event resets the preview,
+`delta` appends plain text, and `checking` clears it for verification. Use only the
+`final` event's `result` and `trace` for the completed response. Discard drafts on
+`error` or unexpected disconnection. Check saved history before retrying a dropped connection.
+
+## Save a collection
+
+With local storage enabled, check the files you want and choose **Collections → Save selected**.
+Use **Open** to return to the same selection. **Update** replaces the membership with all checked
+files, including those hidden by a search, and lets you rename the collection. **Delete** removes
+only the collection. Deleting an individual file removes it from every collection. Chats stay
+associated with their exact file selection. The local API supports GET and POST on `/collections`
+and PUT and DELETE on `/collections/{id}`. Writes use `name` and `document_ids`.
+
+## Search Word, plain text and Markdown
+
+Upload a .docx, UTF-8 .txt, .md or .markdown file. Combine files in the library and choose **Use selected**. Open a section citation in a summary or a source passage to read the extracted text or download the original. Markdown stays plain text. Word extraction includes body paragraphs and table cells. It does not preserve layout or read embedded images, headers, footers or comments.
+
+Section numbers refer to extracted text blocks of up to 4,000 characters. Level 1 and 2 Markdown headings begin a new section. Each file can contain up to 400,000 extracted characters and 500 sections, subject to the existing file and chunk limits. Word body XML is limited to 8 MB. Legacy .doc files need conversion to .docx.
 
 ## Read scans and summarize documents
 
@@ -312,6 +341,7 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | --- | --- |
 | `GET /retrieval-options` | Read the server defaults and embedding and reranker availability flags. See [request overrides](RETRIEVAL_UI.md). |
 | `POST /documents` | Upload a multipart field named `file`. Returns a document ID, page count, skipped pages and chunk count. |
+| `GET /documents/{key}/sections/{number}` | Read one numbered section as plain text in JSON. Sectioned sources include `section` and retain `page` for compatibility. |
 | `POST /summary` | Send one `document_id` and an optional `chat_model` to get cited excerpts. |
 | `POST /chat` | Save an Ask turn for a library selection. Send the same fields as /ask plus original wording in `original`. Omit `chat_id` to start a chat or pass the returned chat ID to continue it. |
 | `GET /documents/{key}/chats` | List chats and return the latest conversation. Use `?chat_id=123` for a specific chat. |

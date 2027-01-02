@@ -56,6 +56,12 @@ class Library:
                     chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
                     payload TEXT NOT NULL)""")
                 db.execute("CREATE INDEX IF NOT EXISTS turns_by_chat ON chat_turns(chat_id,id)")
+                db.execute("""CREATE TABLE IF NOT EXISTS collections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT UNIQUE NOT NULL)""")
+                db.execute("""CREATE TABLE IF NOT EXISTS collection_items (
+                    collection_id INTEGER REFERENCES collections(id) ON DELETE CASCADE,
+                    document_id TEXT REFERENCES documents(document_id) ON DELETE CASCADE,
+                    PRIMARY KEY(collection_id,document_id))""")
                 yield db
         except (sqlite3.Error, OSError) as exc:
             raise HTTPException(503, "Check the document library folder and its permissions.") from exc
@@ -65,6 +71,45 @@ class Library:
         return dict(document_id=row["document_id"], name=row["name"], pages=row["pages"],
                     document_type=label, ocr_pages=ocr_pages, chunks=row["chunks"], skipped=json.loads(row["skipped"]),
                     uploaded_at=row["uploaded_at"], saved=True)
+
+    def collections(self):
+        groups = {}
+        with self.database() as db:
+            for row in db.execute("""SELECT id,name,document_id FROM collections
+                    LEFT JOIN collection_items ON id=collection_id ORDER BY name_key,document_id"""):
+                group = groups.setdefault(row["id"], dict(id=row["id"], name=row["name"], document_ids=[]))
+                if row["document_id"]:
+                    group["document_ids"].append(row["document_id"])
+        return list(groups.values())
+
+    def save_collection(self, name, keys, ident=None):
+        name = " ".join(name.split())
+        keys = sorted(set(keys))
+        if not name or not keys:
+            raise HTTPException(422, "Enter a name and select at least one file.")
+        with self.lock, self.database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for key in keys:
+                if not db.execute("SELECT 1 FROM documents WHERE document_id=?", (key,)).fetchone():
+                    raise HTTPException(404, "A file is missing. Refresh your library.")
+            fields = (name, name.casefold())
+            try:
+                if ident is None:
+                    ident = db.execute("INSERT INTO collections(name,name_key) VALUES(?,?)", fields).lastrowid
+                else:
+                    if not db.execute("UPDATE collections SET name=?,name_key=? WHERE id=?",
+                                      (*fields, ident)).rowcount:
+                        raise HTTPException(404, "Collection no longer exists.")
+                    db.execute("DELETE FROM collection_items WHERE collection_id=?", (ident,))
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(409, "That collection name is already in use.") from exc
+            db.executemany("INSERT INTO collection_items VALUES(?,?)", [(ident, key) for key in keys])
+        return dict(id=ident, name=name, document_ids=keys)
+
+    def delete_collection(self, ident):
+        with self.lock, self.database() as db:
+            if not db.execute("DELETE FROM collections WHERE id=?", (ident,)).rowcount:
+                raise HTTPException(404, "Collection no longer exists.")
 
     def listing(self):
         with self.database() as db:
@@ -79,9 +124,10 @@ class Library:
             raise HTTPException(404, "This PDF is no longer in the library.")
         return row
 
-    def original(self, key):
+    def original(self, key, with_name=False):
         with self.database() as db:
-            return self.row(db, key)["original"]
+            row = self.row(db, key)
+            return (row["original"], row["name"]) if with_name else row["original"]
 
     @staticmethod
     def refresh_metadata(db, key, doc):

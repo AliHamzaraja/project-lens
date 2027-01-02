@@ -48,4 +48,12 @@ def _classify(chunks):
         winners = [label for label, score in scores.items() if score == best]
         if len(winners) == 1:
             return winners[0]
+    else:
+        if re.search(r"\bordered\b", head) and re.search(r"\bapproved budget\b", head):
+            return "Order"
+        if re.search(r"\bsite inspection\b", head) and re.search(r"\binspector (?:found|reported|noted)\b", head):
+            return "Inspection notes"
+        if (re.search(r"\borientation\b", head) and re.search(r"\b(?:opens|begins|starts) on\b", head)
+                and re.search(r"\b\d{4}\b", head)):
+            return "Schedule"
     return "Other"

@@ -15,15 +15,15 @@ RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.or
 ENV HF_HUB_OFFLINE=1 HF_HOME=/tmp/lens-hf
 USER 10001
 RUN python -c "from sentence_transformers import CrossEncoder"
-COPY document_summary.py document_type.py pdf_ocr.py lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
+COPY text_formats.py document_summary.py document_type.py pdf_ocr.py lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
 
 FROM base AS ocr
 RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 ENV LENS_OCR=1
 USER 10001
-COPY document_summary.py document_type.py pdf_ocr.py lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
+COPY text_formats.py document_summary.py document_type.py pdf_ocr.py lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
 
 FROM base AS standard
 USER 10001
-COPY document_summary.py document_type.py pdf_ocr.py lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./
+COPY text_formats.py document_summary.py document_type.py pdf_ocr.py lens_trace.py app.py pdf_rank.py pdf_evidence.py pdf_group.py document_store.py vector_store.py pdf_tables.py pdf_math.py pdf_search.py notes.json demo_metrics.json index.html ./

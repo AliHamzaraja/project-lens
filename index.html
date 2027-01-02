@@ -185,6 +185,13 @@ body.hasLibrary header{position:sticky;top:0;z-index:8;background:white}
 #libraryCount{font:600 12px/22px system-ui;color:var(--green);background:var(--pale);border-radius:20px;padding:0 8px}
 #library #closeDrawer{display:none}
 #addSaved{height:42px;flex:none}
+#collections{flex:none;padding:8px 10px;margin:0;font-size:13px}
+#collections div{display:flex;gap:6px;margin-top:6px}
+#collections select{min-width:0;flex:1;font-size:13px}
+#collections button{padding:6px;font-size:13px;min-height:32px}
+#collectionStatus{display:block;color:var(--sub);overflow-wrap:anywhere}
+#library{overflow-y:auto}
+#library #savedList{min-height:min(110px,20vh)}
 #findBox{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:#fafbf9;color:var(--sub);padding:0 12px;gap:8px}
 #findBox:focus-within{border-color:var(--green);box-shadow:0 0 0 2px var(--pale)}
 #findPDF{font:inherit;font-size:14px;min-width:0;width:100%;padding:10px 0;border:0;outline:none;background:transparent;color:var(--ink)}
@@ -280,6 +287,10 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 #timingBody progress{width:100%;accent-color:#116453}
 #timingBody small{display:block;margin:6px 0;color:#51655f}
 #timingBody p{margin:6px 0}
+#sectionView{width:min(720px,90vw);border:1px solid #cadaD4;border-radius:16px;color:inherit;padding:22px}
+#sectionView::backdrop{background:#12343266}
+#sectionTitle{overflow-wrap:anywhere}
+#sectionText{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;line-height:1.6;font:inherit}
 </style></head>
 <body>
 <header><div class="wrap bar">
@@ -294,6 +305,15 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="head"><h2>Document library <span id="libraryCount"></span></h2>
 <button id="closeDrawer" aria-label="Close library">✕</button></div>
 <button class="primary" id="addSaved">＋ Upload file</button>
+<details id="collections">
+<summary>Collections</summary>
+<div><select id="collectionList" aria-label="Saved collections"></select>
+<button id="openCollection">Open</button></div>
+<div><button id="saveCollection">Save selected</button>
+<button id="updateCollection">Update</button>
+<button id="deleteCollection" class="danger">Delete</button></div>
+<small id="collectionStatus" role="status"></small>
+</details>
 <label id="findBox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="findPDF" type="search" placeholder="Search filenames" aria-label="Search filenames"></label>
 <div id="selectionBar"><label><input type="checkbox" id="selectAll">All files</label>
 <button class="primary" id="applyGroup" disabled>Use selected (0)</button></div>
@@ -374,6 +394,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="row"><input type="text" aria-label="Question" placeholder="Ask about the projects…" autocomplete="off" required maxlength="500" minlength="2"><button class="primary">Ask ↑</button></div>
 <div id="contextBar" role="status" hidden></div>
 <div class="options"><label><input type="checkbox" id="generate" checked>Generate with Ollama</label>
+<label title="Drafts may change during citation checks"><input type="checkbox" id="liveDraft">Preview live draft</label>
 <select aria-label="Chat model" id="model"><option value="qwen2.5:7b">Qwen 2.5 7B</option><option value="llama3.2:3b">Llama 3.2 3B</option></select></div>
 </form></div></div>
 <div id="bench" hidden>
@@ -411,11 +432,16 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <footer><p id="sessionHint" hidden>Document follow-ups can use names from the last cited answer. Changing sources clears this session. Export before leaving. CSV files include source text.</p>
 Built by Ali Hamza &nbsp; · &nbsp; <a href="https://github.com/AliHamzaraja/project-lens" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
 </main></div>
+<dialog id="sectionView" aria-labelledby="sectionTitle">
+<div class="head"><strong id="sectionTitle"></strong><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
+<pre id="sectionText" tabindex="0"></pre><a id="sectionDownload" hidden>Download original</a>
+</dialog>
 <script>
 
 const $=s=>document.querySelector(s), out=$('section'), input=$('input[type=text]');
 const pick=$('#pick'), clearPDF=$('#clear'), file=$('#file'), notice=$('#notice');
 const modelPicker=$('#model'), generation=$('#generate');
+generation.addEventListener('change',()=>{$('#liveDraft').disabled=!generation.checked});
 const modelNames=Object.fromEntries(Array.from(modelPicker.options,o=>[o.value,o.text]));
 try{
   const saved=localStorage.getItem('lens.chatModel');
@@ -423,6 +449,7 @@ try{
 }catch{}
 modelPicker.onchange=()=>{
   generation.checked=true;
+  $('#liveDraft').disabled=false;
   try{localStorage.setItem('lens.chatModel',modelPicker.value)}catch{}
 };
 function labelFor(data){
@@ -468,11 +495,11 @@ function resetRetrieval(){
   updateRetrieval();
 }
 function showPdfLimits(){
-  const type=capabilities?.ocr==='ready'?'PDF, JPG or PNG · English OCR':
-    capabilities?.ocr==='missing'?'Text PDFs · OCR tools missing':'Text PDFs';
-  file.accept=capabilities?.ocr==='ready'?'.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png':'.pdf,application/pdf';
+  const type='PDF, DOCX, TXT, Markdown'+(capabilities?.ocr==='ready'?', JPG, PNG · English OCR':
+    capabilities?.ocr==='missing'?' · OCR tools missing':'');
+  file.accept='.pdf,application/pdf,.docx,.txt,.md,.markdown'+(capabilities?.ocr==='ready'?',.jpg,.jpeg,.png,image/jpeg,image/png':'');
   $('#limits').textContent=type+' · 10 MB per file · 100 PDF pages'+(capabilities?.ocr==='ready'?' (20 scanned) · 20 MP per image':'');
-  $('#pdfTypes').textContent=type+' · 10 MB per file';
+  $('#pdfTypes').textContent='10 MB per file';
 }
 async function loadRetrieval(){
   try{
@@ -507,6 +534,39 @@ function busy(value){
   for(const control of document.querySelectorAll('#chatTools button,#chatPicker,#exportChat,#historyQuery,#historyMatches button'))control.disabled=value;
   locked=value;if(!value)previewContext();$("#discard").disabled=value||!runs.length;
 }
+function extent(item){
+  if(item.ids)return item.ids.length+' files';
+  const unit=/[.](docx|txt|md|markdown)$/i.test(item.name)?'section':'page';
+  return item.pages+' '+unit+(item.pages===1?'':'s');
+}
+function sectionLink(a,id,number){
+  const key=id||doc.document_id;
+  const url=urls.get(key)||blobURL;
+  a.href='#sectionView';
+  a.removeAttribute('target');
+  a.onclick=async e=>{
+    e.preventDefault();
+    const dialog=$('#sectionView'), title=$('#sectionTitle'), body=$('#sectionText');
+    const download=$('#sectionDownload');
+    title.textContent='Section '+number;
+    body.textContent='Loading…';
+    download.hidden=true;
+    dialog.showModal();
+    const token=dialog.dataset.token=String(performance.now());
+    try{
+      const result=await request('/documents/'+encodeURIComponent(key)+'/sections/'+number,{cache:'no-store'});
+      if(dialog.dataset.token!==token||!dialog.open)return;
+      title.textContent=result.name+' · Section '+number;
+      body.textContent=result.text;
+      body.scrollTop=0;
+      download.download=result.name;
+      download.href=url;
+      download.hidden=!url;
+    }catch(error){
+      if(dialog.dataset.token===token)body.textContent=error.message;
+    }
+  };
+}
 function summaryCard(data,model){
   const card=block('article','', '');
   card.append(block('strong','',data.filename));
@@ -518,9 +578,10 @@ function summaryCard(data,model){
     const row=block('li','', '');
     if(item.label)row.append(block('b','',item.label+' · '));
     row.append(item.text+' ');
-    const link=block('a','',(data.image?'Image':'Page '+item.page)+(item.ocr?' · OCR':'')+' ↗');
+    const link=block('a','',(data.image?'Image':(data.sectioned?'Section ':'Page ')+item.page)+(item.ocr?' · OCR':'')+' ↗');
     link.href=(urls.get(data.document_id)||blobURL)+(data.image?'':'#page='+item.page);
     link.target='_blank';link.rel='noopener noreferrer';
+    if(data.sectioned)sectionLink(link,data.document_id,item.page);
     row.append(link);list.append(row);
   }
   card.append(list);
@@ -587,7 +648,47 @@ function showTiming(t){
   line('Each group represents one matching file. Scores depend on the ranking method. Total includes server overhead.','small');
   line('Request ID '+t.id,'small');
 }
-async function request(url,options){
+async function readDraft(response,update){
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let pending='', draft='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      pending+=decoder.decode(value,{stream:!done});
+      const lines=pending.split('\n');
+      pending=lines.pop();
+      for(const line of lines){
+        if(!line.trim())continue;
+        const event=JSON.parse(line);
+        if(event.type==='start'){
+          draft='';
+          update(event.attempt===1?'Generating a draft…':'Retrying after citation checks…');
+        }else if(event.type==='delta'){
+          draft+=event.text;
+          update('Unverified draft · May change\n'+draft);
+        }else if(event.type==='checking'){
+          update('Checking citations…');
+        }else if(event.type==='error'){
+          throw Error(event.detail);
+        }else if(event.type==='final'){
+          if(event.trace)showTiming(event.trace);
+          return event.result;
+        }
+      }
+      if(done)throw Error('Connection interrupted. Check chat history before retrying.');
+    }
+  }finally{reader.releaseLock()}
+}
+
+async function request(url,options,update){
+  if(update&&$('#liveDraft').checked&&window.ReadableStream&&window.TextDecoder){
+    const stream=await fetch(url+'/stream',options);
+    if(!stream.ok){
+      const error=await stream.json();
+      throw Error(typeof error.detail==='string'?error.detail:'Check your question or file.');
+    }
+    return readDraft(stream,update);
+  }
   const response=await fetch(url,options);
   const trace=response.headers?.get?.('X-Lens-Trace');
   if(trace)showTiming(JSON.parse(trace));
@@ -624,7 +725,7 @@ async function showSource(next,localFile,demo=false){
   clearPDF.textContent=demoMode?'Exit demo':doc?.ids?'Close selection':doc?.saved?'Close file':'Remove file';
   $('#source').textContent=doc?doc.name:'Demo · Project notes';
   const cacheLabel={saved:' · Embeddings saved locally',reused:' · Saved embeddings reused'};
-  $('#meta').textContent=doc?(doc.document_type?doc.document_type+' · ':'')+doc.pages+(doc.pages===1?' page':' pages')+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.ocr_pages?.length?' · OCR on pages '+doc.ocr_pages.join(', '):'')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
+  $('#meta').textContent=doc?(doc.document_type?doc.document_type+' · ':'')+extent(doc)+' · '+doc.chunks+(doc.chunks===1?' passage':' passages')+(doc.ocr_pages?.length?' · OCR on pages '+doc.ocr_pages.join(', '):'')+(doc.skipped.length?' · No text on pages '+doc.skipped.join(', '):'')+(cacheLabel[doc.vector_cache]||''):'Sample passages';
   pick.textContent=doc&&!doc.saved?'Replace file':'Upload file ↑';
   input.placeholder=doc?.ids?'Ask about the selected files…':doc?'Ask a question about this document…':'Ask about the demo notes…';
   switchView(comparing);
@@ -668,6 +769,7 @@ async function activateItems(items,files){
     filenames:items.map(x=>x.name),name:items.map(x=>x.name).join(' · '),pages:total('pages'),chunks:total('chunks'),skipped:[]},files);
 }
 function uploadBlob(f){
+  if(/[.](docx|txt|md|markdown)$/i.test(f.name))return f.slice(0,f.size,'application/octet-stream');
   const mime=/[.]png$/i.test(f.name)?'image/png':/[.]jpe?g$/i.test(f.name)?'image/jpeg':'application/pdf';
   return f.slice(0,f.size,mime);
 }
@@ -682,7 +784,7 @@ async function uploadMany(files){
     for(const [i,f] of files.entries()){
       notice.textContent='Indexing '+(i+1)+' of '+files.length+' · '+f.name;
       try{
-        if(!/[.](pdf|jpe?g|png)$/i.test(f.name)||f.size>10485760)throw Error('Choose a file up to 10 MB.');
+        if(!/[.](pdf|jpe?g|png|docx|txt|md|markdown)$/i.test(f.name)||f.size>10485760)throw Error('Choose a file up to 10 MB.');
         const body=new FormData();body.append('file',f);
         const item=await request('/documents',{method:'POST',body});
         items.set(item.document_id,item);originals.set(item.document_id,uploadBlob(f));
@@ -726,8 +828,8 @@ function block(tag, className, text){
   return el;
 }
 function sourceName(s){
-  const title=(s.title||'').replace(/(?:\s*·\s*Page\s+\d+)+\s*$/i,'');
-  return (s.filename||title||'Document').replace(/\.(pdf|jpe?g|png)$/i,'').replace(/_/g,' ');
+  const title=(s.title||'').replace(/(?:\s*·\s*(?:Page|Section)\s+\d+)+\s*$/i,'');
+  return (s.filename||title||'Document').replace(/\.(pdf|jpe?g|png|docx|txt|md|markdown)$/i,'').replace(/_/g,' ');
 }
 function displayEvidence(data, filenames=[]){
   if(!data.sources?.length)return data;
@@ -768,7 +870,7 @@ function presentSources(node,sources,cards,group){
   }
   function link(i){
     const s=sources[i-1];
-    const title=sourceName(s)+(s.image?' · Image':s.page?' · Page '+s.page:'');
+    const title=sourceName(s)+(s.image?' · Image':s.section?' · Section '+s.section:s.page?' · Page '+s.page:'');
     const button=block('button','sourceChip',title);
     button.type='button';
     button.title='Read supporting passage from '+title;
@@ -810,6 +912,7 @@ function showPassages(turn, data){
     a.href=s.page?(urls.get(s.document_id)||blobURL)+(s.image?'':'#page='+s.page):s.url;
     a.target='_blank';
     a.rel='noopener noreferrer';
+    if(s.section)sectionLink(a,s.document_id,s.section);
     const title=block('div','head','');title.append(a);
     const label={keyword:'Keyword',hybrid:'Hybrid',expanded:'Related terms',semantic:'Semantic fallback'}[s.method]||'Relevance';
     if(Number.isFinite(s.score))title.append(block('small','badge',label+' · '+s.score.toFixed(3)));
@@ -1011,7 +1114,7 @@ function chatSnapshot(title,documents,turns){
   return {title,documents,turns:turns.map(({original,search,at,seconds,data})=>({
     question:original,search,at,seconds,model:data.chat_model||null,mode:data.mode,
     answer:data.answer,...(data.missing?.length?{missing:data.missing}:{}),sources:(data.sources||[]).map((s,i)=>({
-      number:i+1,document:sourceName(s),page:s.page??null
+      number:i+1,document:sourceName(s),...(s.section?{section:s.section}:{page:s.page??null})
     }))
   }))};
 }
@@ -1025,7 +1128,7 @@ function chatMarkdown(chat){
     lines.push('**Response**',literal([t.at,t.model,t.mode,t.seconds+' s'].filter(Boolean).join(' · ')),literal(t.answer));
     if(t.missing?.length)lines.push('**Files without matching passages**',literal(t.missing.join(', ')));
     if(t.sources.length)lines.push('**Retrieved sources**',literal(t.sources.map(s=>
-      '['+s.number+'] '+s.document+(s.page?' · Page '+s.page:'')).join('\n')));
+      '['+s.number+'] '+s.document+(s.section?' · Section '+s.section:s.page?' · Page '+s.page:'')).join('\n')));
   });
   return lines.join('\n\n')+'\n';
 }
@@ -1192,7 +1295,9 @@ $('form').onsubmit=async e=>{
     const save=!!doc?.saved;
     const result=await request(save?'/chat':'/ask',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({question:searchQuestion,generate,chat_model,...sourcePayload(),
-        ...(save?{original:question,chat_id:activeChat}:{})})});
+        ...(save?{original:question,chat_id:activeChat}:{})})},generate?text=>{
+        if(id===seq){reply.textContent=text;reveal(turn)}
+      }:null);
     if(id!==seq)return;
     if(save){
       refreshDocumentTypes();
@@ -1295,7 +1400,7 @@ function switchView(value){
  $('#askTab').setAttribute('aria-pressed',String(!value));
  $('#compareTab').setAttribute('aria-pressed',String(value));
  $('h1').textContent=value?'Compare local models.':demoMode?'Explore the demo.':'Chat with your documents.';
- $('#intro').textContent=doc?.ids?doc.ids.length+' files selected. Check the file and page for each claim.':value?'Qwen 2.5 7B and Llama 3.2 3B answer from the same passages.':
+ $('#intro').textContent=doc?.ids?doc.ids.length+' files selected. Check the source for each claim.':value?'Qwen 2.5 7B and Llama 3.2 3B answer from the same passages.':
    demoMode?'Ask about the projects using the sample notes.':doc?'Answers use only the selected document.':'Ask questions and check each answer against the original pages.';
  window.scrollTo(0,0);
 }
@@ -1597,12 +1702,14 @@ function syncSelection(){
   allPDFs.disabled=!boxes.length;
   allPDFs.checked=!!count&&count===boxes.length;
   allPDFs.indeterminate=!!count&&!allPDFs.checked;
+  collectionControls();
   applyGroup.disabled=!count;
   applyGroup.textContent='Use selected ('+count+')';
 }
 allPDFs.onchange=()=>{for(const box of choices())box.checked=allPDFs.checked;syncSelection()};
-applyGroup.onclick=async()=>{
-  const items=choices().filter(x=>x.checked).map(x=>x.item);
+const checkedFiles=()=>choices().filter(x=>x.checked).map(x=>x.item);
+applyGroup.onclick=()=>openFiles(checkedFiles());
+async function openFiles(items){
   if(locked||!items.length||!allowChange())return;
   dismissDrawer();busy(true);notice.textContent='Opening selected files…';
   try{
@@ -1615,7 +1722,67 @@ applyGroup.onclick=async()=>{
     await activateItems(items,files);
     notice.textContent='';await refreshLibrary();
   }catch(e){notice.textContent=e.message}finally{busy(false)}
+}
+const collectionList=$('#collectionList'), collectionStatus=$('#collectionStatus');
+let collectionRows=[], savingCollection=false;
+const currentCollection=()=>collectionRows.find(row=>String(row.id)===collectionList.value);
+function collectionControls(){
+  const row=currentCollection(), empty=!checkedFiles().length;
+  $('#openCollection').disabled=savingCollection||!row?.document_ids.length;
+  $('#saveCollection').disabled=savingCollection||empty;
+  $('#updateCollection').disabled=savingCollection||empty||!row;
+  $('#deleteCollection').disabled=savingCollection||!row;
+  collectionList.disabled=savingCollection||!collectionRows.length;
+}
+async function loadCollections(id=collectionList.value){
+  try{
+    collectionRows=await request('/collections',{cache:'no-store'});
+    collectionList.replaceChildren(...collectionRows.map(row=>
+      new Option(row.name+' ('+row.document_ids.length+')',String(row.id))));
+    if(!collectionRows.length)collectionList.add(new Option('No collections',''));
+    if(collectionRows.some(row=>row.id===Number(id)))collectionList.value=String(id);
+    collectionStatus.textContent='';
+  }catch(e){collectionStatus.textContent=e.message}
+  collectionControls();
+}
+collectionList.onchange=()=>{collectionStatus.textContent='';collectionControls()};
+$('#openCollection').onclick=async()=>{
+  const row=currentCollection();
+  if(locked||!row)return;
+  const files=choices().map(box=>box.item).filter(item=>row.document_ids.includes(item.document_id));
+  if(files.length!==row.document_ids.length){
+    collectionStatus.textContent='Files changed. Refresh the library.';return;
+  }
+  $('#findPDF').value='';filterLibrary();
+  await openFiles(files);
 };
+async function changeCollection(method){
+  if(locked||savingCollection)return;
+  const row=method==='POST'?null:currentCollection();
+  if(method!=='POST'&&!row)return;
+  const options={method};
+  if(method==='DELETE'){
+    if(!confirm('Delete “'+row.name+'”? Files and chats will stay in the library.'))return;
+  }else{
+    const document_ids=checkedFiles().map(item=>item.document_id);
+    const message=row?'Replace “'+row.name+'” with '+document_ids.length+' checked file(s)? Enter the collection name.':'Name this collection of '+document_ids.length+' checked file(s)';
+    const name=prompt(message,row?.name||'')?.trim();
+    if(!name)return;
+    if(name.length>64){collectionStatus.textContent='Use up to 64 characters.';return}
+    options.headers={'Content-Type':'application/json'};
+    options.body=JSON.stringify({name,document_ids});
+  }
+  savingCollection=true;collectionControls();
+  try{
+    const result=await request('/collections'+(row?'/'+row.id:''),options);
+    await loadCollections(result.id);
+    if(!collectionStatus.textContent)collectionStatus.textContent=result.deleted?'Collection deleted.':'Collection saved.';
+  }catch(e){collectionStatus.textContent=e.message}
+  finally{savingCollection=false;collectionControls()}
+}
+$('#saveCollection').onclick=()=>changeCollection('POST');
+$('#updateCollection').onclick=()=>changeCollection('PUT');
+$('#deleteCollection').onclick=()=>changeCollection('DELETE');
 // Older library entries acquire their type when first indexed during a search.
 async function refreshDocumentTypes(force=false){
   const source=doc;
@@ -1673,7 +1840,7 @@ async function refreshLibrary(){
     const info=block('div','savedInfo','');
     const date=new Date(item.uploaded_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
     info.append(block('strong','',item.name),block('small','',[
-      (item.document_type?item.document_type+' · ':'')+item.pages+(item.pages===1?' page':' pages'),item.chunks+(item.chunks===1?' passage':' passages')+(item.ocr_pages?.length?' · OCR':'')
+      (item.document_type?item.document_type+' · ':'')+extent(item),item.chunks+(item.chunks===1?' passage':' passages')+(item.ocr_pages?.length?' · OCR':'')
     ].join(' · ')),block('small','',date));
     if(item.document_type)info.title='Estimated type from document text · '+item.document_type;
     const open=block('button','openSaved','');
@@ -1708,6 +1875,7 @@ async function refreshLibrary(){
     row.append(check,open,del);savedList.append(row);
   }
   syncSelection();filterLibrary();
+  await loadCollections();
 }
 refreshLibrary().catch(e=>{notice.textContent=e.message});
 loadRetrieval();
