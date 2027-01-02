@@ -57,6 +57,24 @@ Select one or more files and expand **Retrieval settings**. Start with TF-IDF, w
 
 [Settings and API](RETRIEVAL_UI.md) · [Docker setup and smoke tests](OBSERVABILITY.md#docker-checks-on-macos) · [BM25](BM25.md) · [RRF](RRF.md) · [Neural ranking](RERANK.md) · [Evidence rules](EVIDENCE_RANK.md)
 
+## Local accounts and private workspaces
+
+After installing the dependencies in Quick start, run one worker on a trusted computer.
+
+```sh
+LENS_AUTH_DIR=./data/v3/accounts CHROMA_DIR=enabled \
+EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b \
+python -m uvicorn app:app --host 127.0.0.1 --port 8011
+```
+
+Open http://127.0.0.1:8011 and register with a 3–32 character username (letters, digits, dots, underscores or hyphens) and a 12–256 character password. Usernames ignore case. Sessions expire after eight hours. Sign out when finished. There is no password reset.
+
+Keep using the same `LENS_AUTH_DIR` at every launch. Each account starts empty and has its own library, chats, comparisons, collections and caches. The previous single-user library stays separate. In account mode, any nonempty `CHROMA_DIR` enables Chroma under each user's directory inside `LENS_AUTH_DIR`. Its value does not select a shared path.
+
+Anyone with access to this server can register. Keep it on loopback and do not expose it through a proxy. Passwords are hashed with Argon2. Files are unencrypted on disk, so protect the data directory and backups. Without `LENS_AUTH_DIR`, the app runs in single-user mode without login. The API examples below assume that mode. Account mode requires the session cookie and the matching `X-Lens-Session` header for document requests.
+
+Run `python -m unittest test_workspaces` to check isolation and session handling.
+
 ## Quick start
 
 ### Try search without a model

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head>
+<html lang="en" data-account="" data-session="" data-expiry=""><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Project Lens · Ali Hamza</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22%23104f48%22%2F%3E%3Cpath%20fill%3D%22white%22%20fill-rule%3D%22evenodd%22%20d%3D%22M4%2025V7h7a6%206%200%200%201%200%2012H8v6ZM8%2011v4h3a2%202%200%200%200%200-4Z%22%2F%3E%3Cpath%20fill%3D%22%23c0fa99%22%20d%3D%22M19%207h4v14h6v4H19Z%22%2F%3E%3C%2Fsvg%3E">
@@ -291,12 +291,17 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 #sectionView::backdrop{background:#12343266}
 #sectionTitle{overflow-wrap:anywhere}
 #sectionText{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;line-height:1.6;font:inherit}
+#accountBar{display:flex;align-items:center;gap:10px;font-size:14px}
+#accountBar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:13ch}
+#signOut{padding:7px 10px;color:var(--green)}
+@media(max-width:520px){#accountBar span{display:none}}
 </style></head>
 <body>
 <header><div class="wrap bar">
 <div class="brand"><button id="libraryToggle" hidden aria-controls="library" aria-label="Document library"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M9 3v18"/></svg></button><span class="pl" aria-hidden="true">P<span>L</span></span>Project Lens</div>
 <nav aria-label="Workspace"><button id="askTab" aria-pressed="true">Ask</button><button id="compareTab" aria-pressed="false">Compare models</button></nav>
-<small><span class="dot"></span>Runs locally</small>
+<small id="localStatus"><span class="dot"></span>Runs locally</small>
+<div id="accountBar" hidden><span></span><button type="button" id="signOut">Sign out</button></div>
 </div></header>
 <dialog id="drawer" aria-label="Document library"></dialog>
 <div id="workspace">
@@ -437,6 +442,38 @@ Built by Ali Hamza &nbsp; · &nbsp; <a href="https://github.com/AliHamzaraja/pro
 <pre id="sectionText" tabindex="0"></pre><a id="sectionDownload" hidden>Download original</a>
 </dialog>
 <script>
+const workspace=document.documentElement.dataset;
+function leaveWorkspace(){
+  document.body.replaceChildren();
+  location.replace('/');
+}
+async function lensFetch(url,options={}){
+  if(!workspace.session)return fetch(url,options);
+  const headers=new Headers(options.headers);
+  headers.set('X-Lens-Session',workspace.session);
+  const response=await fetch(url,{...options,headers});
+  if(response.status===401||response.status===403){
+    leaveWorkspace();throw Error('Session ended.');
+  }
+  return response;
+}
+if(workspace.session){
+  document.querySelector('#localStatus').hidden=true;
+  document.querySelector('#accountBar').hidden=false;
+  document.querySelector('#accountBar span').textContent=workspace.account;
+  document.querySelector('#signOut').onclick=async()=>{
+    try{
+      const response=await lensFetch('/auth/logout',{method:'POST'});
+      if(!response.ok)throw Error();
+      try{localStorage.setItem('lens.accountChange',String(Date.now()))}catch{}
+      leaveWorkspace();
+    }catch{alert('Sign out could not be confirmed. Reconnect and try again.')}
+  };
+  addEventListener('storage',e=>{if(e.key==='lens.accountChange')leaveWorkspace()});
+  addEventListener('pageshow',e=>{if(e.persisted)leaveWorkspace()});
+  setTimeout(leaveWorkspace,Math.max(1000,Number(workspace.expiry)*1000-Date.now()));
+}
+
 
 const $=s=>document.querySelector(s), out=$('section'), input=$('input[type=text]');
 const pick=$('#pick'), clearPDF=$('#clear'), file=$('#file'), notice=$('#notice');
@@ -682,14 +719,14 @@ async function readDraft(response,update){
 
 async function request(url,options,update){
   if(update&&$('#liveDraft').checked&&window.ReadableStream&&window.TextDecoder){
-    const stream=await fetch(url+'/stream',options);
+    const stream=await lensFetch(url+'/stream',options);
     if(!stream.ok){
       const error=await stream.json();
       throw Error(typeof error.detail==='string'?error.detail:'Check your question or file.');
     }
     return readDraft(stream,update);
   }
-  const response=await fetch(url,options);
+  const response=await lensFetch(url,options);
   const trace=response.headers?.get?.('X-Lens-Trace');
   if(trace)showTiming(JSON.parse(trace));
   const data=await response.json();
@@ -1715,7 +1752,7 @@ async function openFiles(items){
   try{
     const files=new Map();
     for(const item of items){
-      const r=await fetch('/documents/'+encodeURIComponent(item.document_id)+'/file',{cache:'no-store'});
+      const r=await lensFetch('/documents/'+encodeURIComponent(item.document_id)+'/file',{cache:'no-store'});
       if(!r.ok)throw Error('Could not open '+item.name+'. Refresh the library.');
       files.set(item.document_id,await r.blob());
     }
@@ -1853,7 +1890,7 @@ async function refreshLibrary(){
       if(locked||!allowChange())return;
       dismissDrawer();busy(true);notice.textContent='Opening saved file…';
       try{
-        const response=await fetch('/documents/'+encodeURIComponent(item.document_id)+'/file',{cache:'no-store'});
+        const response=await lensFetch('/documents/'+encodeURIComponent(item.document_id)+'/file',{cache:'no-store'});
         if(!response.ok)throw Error('Could not open this file. Refresh the library and try again.');
         await showSource(item,await response.blob());notice.textContent='';
         await refreshLibrary();

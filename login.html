@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Project Lens</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f3;color:#142f31;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100dvh;display:grid;place-items:center;padding:20px}
+main{width:min(100%,440px);border-radius:22px;overflow:hidden;background:white;box-shadow:0 12px 40px #104f4811;border:1px solid #d8e1dc}
+header{padding:30px;background:#103d3a;color:white}
+b{display:flex;align-items:center;gap:10px;font-size:19px}
+b span{padding:5px 9px;background:#c9f3d3;color:#103d3a;border-radius:10px}
+h1{font:36px Georgia,serif;margin:22px 0 6px}
+p{margin:0;color:#c7e6dc}
+form{padding:24px 30px}
+label{display:block;font-weight:600}
+input,button{display:block;font:inherit;border-radius:10px;width:100%;padding:12px 14px}
+input{margin:6px 0;border:1px solid #b8cec7;color:inherit}
+small{display:block;color:#526864;margin-bottom:16px}
+button{font-weight:600;cursor:pointer;border:0;background:#106055;color:white}
+button+button{color:#106055;background:white;margin-top:4px}
+button:disabled{opacity:.6}
+[role=alert]{color:#9a3d20;margin:12px 0}
+:focus-visible{outline:3px solid #539f90;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<header><b><span>PL</span> Project Lens</b>
+<h1>Welcome back</h1><p>Sign in to your local workspace.</p></header>
+<form>
+<label for="user">Username</label>
+<input id="user" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" aria-describedby="hint">
+<small id="hint">3–32 letters, digits, dots, underscores or hyphens.</small>
+<label for="pass">Password</label>
+<input id="pass" type="password" autocomplete="current-password" minlength="12" maxlength="256" required>
+<small>Use at least 12 characters.</small>
+<div role="alert"></div>
+<button id="submit">Sign in</button>
+<button id="switch" type="button">Create a local account</button>
+</form>
+</main>
+<script>
+const el=s=>document.querySelector(s), error=el('[role=alert]');
+let registering=false;
+el('#switch').onclick=()=>{
+  registering=!registering;
+  el('h1').textContent=registering?'Create an account':'Welcome back';
+  el('p').textContent=registering?'Your files and chats stay on this computer.':'Sign in to your local workspace.';
+  el('#submit').textContent=registering?'Create account':'Sign in';
+  el('#switch').textContent=registering?'Back to sign in':'Create a local account';
+  el('#pass').autocomplete=registering?'new-password':'current-password';
+  el('#pass').value='';error.textContent='';el('#user').focus();
+};
+el('form').onsubmit=async event=>{
+  event.preventDefault();
+  el('#submit').disabled=el('#switch').disabled=true;
+  error.textContent='';
+  try{
+    const response=await fetch(registering?'/auth/register':'/auth/login',{
+      method:'POST',headers:{'Content-Type':'application/json','X-Lens-Auth':'1'},
+      body:JSON.stringify({username:el('#user').value,password:el('#pass').value})});
+    if(!response.ok){error.textContent=(await response.json()).detail;return}
+    try{localStorage.setItem('lens.accountChange',String(Date.now()))}catch{}
+    location.replace('/');
+  }catch{error.textContent='Could not reach Project Lens. Try again.'}
+  finally{el('#submit').disabled=el('#switch').disabled=false}
+};
+</script>
+</body>
+</html>

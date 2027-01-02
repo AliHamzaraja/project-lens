@@ -415,16 +415,23 @@ class Document:
         return pdf_rank.order(question, [hits], rank=rank)
 
 
+def scoped_key(key):
+    scope = lens_trace.workspace.get()
+    return (scope, key) if scope else key
+
+
 def save(doc, key=None):
-    key = key or token_urlsafe(24)
+    original = key or token_urlsafe(24)
+    key = scoped_key(original)
     with _lock:
         if key not in _cache and len(_cache) >= 4:
             del _cache[next(iter(_cache))]
         _cache[key] = doc
-    return key
+    return original
 
 
 def get(key):
+    key = scoped_key(key)
     with _lock:
         doc = _cache.get(key)
     if doc is None:
@@ -433,6 +440,7 @@ def get(key):
 
 
 def remove(key):
+    key = scoped_key(key)
     with _lock:
         doc = _cache.get(key)
         if doc and doc.cache_ref and not any(
@@ -442,5 +450,6 @@ def remove(key):
 
 
 def forget(key):
+    key = scoped_key(key)
     with _lock:
         _cache.pop(key, None)

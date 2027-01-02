@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import numpy as np
 
+workspace = ContextVar("lens_workspace", default=None)
 current = ContextVar("lens_trace", default=None)
 log = logging.getLogger("uvicorn.error")
 
@@ -82,7 +83,7 @@ def ranks(groups, scores=None):
 
 
 @lru_cache(maxsize=64)
-def _vector(provider, model, question):
+def _vector(provider, model, question, scope=None):
     result = np.asarray(provider([question]))
     if result.ndim != 2 or result.shape[0] != 1 or not result.size or not np.isfinite(result).all():
         raise ValueError("Invalid embedding")
@@ -97,7 +98,7 @@ def query_vector(provider, model, question):
         return provider([question])
     state["cache"] = "hit"
     try:
-        return _vector(provider, model, question).copy()
+        return _vector(provider, model, question, workspace.get()).copy()
     except Exception:
         state["cache"] = "error"
         raise

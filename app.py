@@ -19,6 +19,7 @@ import document_store
 import pdf_search
 import pdf_rank
 import lens_trace
+import lens_auth
 import pdf_ocr
 import text_formats
 import pdf_evidence
@@ -41,6 +42,7 @@ vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
 index = vectorizer.fit_transform(documents)
 app = FastAPI(title="Project Lens")
 app.middleware("http")(lens_trace.monitor)
+lens_auth.install(app, ROOT)
 UNKNOWN = "I couldn't find enough evidence in the project notes."
 
 
@@ -866,10 +868,19 @@ LIBRARY = (document_store.Library(os.environ["DOCUMENT_DIR"], os.getenv("CHROMA_
            if os.getenv("DOCUMENT_DIR") else None)
 
 
+def current_library():
+    active = lens_auth.session.get()
+    if active:
+        return active[0].library(active[1])
+    if lens_auth.configured():
+        raise HTTPException(401, "Sign in first.")
+    return LIBRARY
+
+
 def build_pdf(raw, name):
     try:
         return pdf_search.Document(raw, name, embed if DENSE else None,
-                                  cache_dir=os.getenv("CHROMA_DIR"), model=DENSE)
+                                  cache_dir=current_library().vectors if lens_auth.session.get() else os.getenv("CHROMA_DIR"), model=DENSE)
     except (httpx.HTTPError, KeyError, ValueError, TypeError) as error:
         raise HTTPException(503, "Could not embed the PDF. Check Ollama or start without EMBED_MODEL.") from error
 
@@ -877,7 +888,7 @@ def build_pdf(raw, name):
 def active_pdf(key):
     if "~" in key:
         return PdfGroup(key)
-    return LIBRARY.open(key, build_pdf) if LIBRARY else pdf_search.get(key)
+    return current_library().open(key, build_pdf) if current_library() else pdf_search.get(key)
 
 
 class SummaryRequest(BaseModel):
@@ -940,14 +951,14 @@ def delete_collection(ident: int):
 
 @app.get("/documents")
 def list_documents():
-    return dict(enabled=bool(LIBRARY), documents=LIBRARY.listing() if LIBRARY else [])
+    return dict(enabled=bool(current_library()), documents=current_library().listing() if current_library() else [])
 
 
 @app.get("/documents/{key}/file")
 def original_pdf(key: str):
-    if not LIBRARY:
+    if not current_library():
         raise HTTPException(404, "Document storage is disabled.")
-    raw, name = LIBRARY.original(key, with_name=True)
+    raw, name = current_library().original(key, with_name=True)
     suffix = text_formats.suffix(name)
     mime = pdf_ocr.image_type(raw) or "application/pdf"
     extension = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf"}[mime]
@@ -974,8 +985,8 @@ def upload(file: UploadFile):
         name = path.stem[:120-len(suffix)] + suffix
     else:
         name = path.name[:120]
-    if LIBRARY:
-        return LIBRARY.add(raw, name, build_pdf)
+    if current_library():
+        return current_library().add(raw, name, build_pdf)
     doc = build_pdf(raw, name)
     return dict(document_id=pdf_search.save(doc), name=name, pages=doc.pages,
                 document_type=doc.document_type, skipped=doc.skipped, ocr_pages=doc.ocr_pages, chunks=len(doc.chunks), vector_cache=doc.vector_cache)
@@ -983,8 +994,8 @@ def upload(file: UploadFile):
 
 @app.delete("/documents/{key}")
 def delete_document(key: str):
-    if LIBRARY:
-        LIBRARY.delete(key)
+    if current_library():
+        current_library().delete(key)
     else:
         pdf_search.remove(key)
     return {"removed": True}
@@ -1193,9 +1204,9 @@ def compare(query: Comparison):
            and r["mode"] == "abstained" for r in rows):
         _, source, quote = pdf_evidence.delay_evidence(question, hits)
         result["delay_excerpt"] = f'“{pdf_references(quote)}” [{source}]'
-    if LIBRARY and query.document_id:
+    if current_library() and query.document_id:
         result["preset"] = query.preset
-        LIBRARY.record(query.document_id, result)
+        current_library().record(query.document_id, result)
     return result
 
 
@@ -1205,9 +1216,9 @@ class Rating(BaseModel):
 
 
 def saved_library():
-    if not LIBRARY:
+    if not current_library():
         raise HTTPException(404, "Document storage is disabled.")
-    return LIBRARY
+    return current_library()
 
 
 @app.get("/documents/{key}/comparisons")
