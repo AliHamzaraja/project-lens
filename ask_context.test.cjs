@@ -213,3 +213,18 @@ test('a summary refresh replaces a previously saved Other label',async()=>{
   assert.equal(line.textContent,'Mixed · Order + Invoice · 2 pages');
   assert.equal(meta.textContent,line.textContent);
 });
+
+test('live drafts handle fragmented UTF-8, retries and interrupted responses', async()=>{
+  const parse=vm.runInNewContext(script.slice(script.indexOf('async function readDraft'),script.indexOf('async function request('))+';readDraft',{TextDecoder});
+  const feed=events=>({body:new ReadableStream({start(c){
+    for(const byte of Buffer.from(events.map(e=>JSON.stringify(e)+'\n').join('')))c.enqueue(Uint8Array.of(byte));
+    c.close();
+  }})});
+  const seen=[];
+  const frames=[{type:'start',attempt:1},{type:'delta',text:'José'},{type:'start',attempt:2},{type:'delta',text:'Anna'}];
+  const result=await parse(feed([...frames,{type:'final',result:{answer:'Final'}}]),s=>seen.push(s));
+  assert.ok(seen[1].includes('José'));
+  assert.ok(seen.at(-1).includes('Anna')&&!seen.at(-1).includes('José'));
+  assert.equal(result.answer,'Final');
+  await assert.rejects(parse(feed(frames),()=>{}),/interrupted/);
+});

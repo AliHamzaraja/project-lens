@@ -7,6 +7,11 @@ import re
 from pathlib import Path
 from typing import Literal
 
+from contextvars import ContextVar
+from uuid import uuid4
+from urllib.parse import urlsplit
+
+import anyio
 import httpx
 import numpy as np
 import document_summary
@@ -21,7 +26,7 @@ import pdf_group
 import pdf_math
 import pdf_tables
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -377,6 +382,38 @@ def verify_opening(question, hits, model, check):
                 retry_reason="schedule_mismatch", sources=hits, attempts=2)
 
 
+# Only free-text answers are previewed. Keep structured verification calls private.
+draft_sink = ContextVar("draft_sink", default=None)
+
+
+def draft_answer(emit, model, messages, attempt):
+    emit(dict(type="start", attempt=attempt))
+    parts = []
+    local = urlsplit(HOST).hostname in {"localhost", "127.0.0.1", "::1"}
+    with httpx.stream("POST", HOST + "/api/chat", timeout=90, trust_env=not local, json=dict(
+            model=model, messages=messages, stream=True, options={"temperature": 0})) as response:
+        response.raise_for_status()
+        for line in response.iter_lines():
+            if not line.strip():
+                continue
+            frame = json.loads(line)
+            if not isinstance(frame, dict) or "error" in frame:
+                raise ValueError("Invalid generation stream")
+            message = frame.get("message", {})
+            if not isinstance(message, dict) or not isinstance(message.get("content", ""), str):
+                raise ValueError("Invalid message")
+            text = message.get("content", "")
+            if text:
+                parts.append(text)
+                emit(dict(type="delta", text=text))
+            if frame.get("done") is True:
+                if frame.get("done_reason") == "length":
+                    raise ValueError("Incomplete answer")
+                emit(dict(type="checking"))
+                return {"message": {"content": "".join(parts)}}
+    raise ValueError("Interrupted generation")
+
+
 def generate(question, hits, model=CHAT, automatic=False):
     if hits and "page" in hits[0]:
         opening = pdf_group.opening_check(question, hits)
@@ -462,8 +499,12 @@ def generate(question, hits, model=CHAT, automatic=False):
     appointment = None
     previous = None
     for attempt in (1, 2):
-        result = ollama("chat", model=model, stream=False, options={"temperature": 0},
-                        messages=messages)
+        emit = draft_sink.get()
+        if emit:
+            result = draft_answer(emit, model, messages, attempt)
+        else:
+            result = ollama("chat", model=model, stream=False, options={"temperature": 0},
+                            messages=messages)
         answer = result["message"]["content"].strip()
         if grouped:
             answer = pdf_evidence.normalize_headers(answer, hits)
@@ -1205,6 +1246,56 @@ def chat_turn(query: ChatQuery, response: Response):
                 seconds=round(perf_counter() - started, 2))
     summary = library.save_turn(query.document_id, query.chat_id, turn)
     return dict(chat=summary, turn=turn)
+
+
+def stream_reply(query, saved):
+    async def events():
+        send, receive = anyio.create_memory_object_stream(16)
+
+        def emit(event):
+            anyio.from_thread.run(send.send, event)
+
+        def run():
+            started = perf_counter()
+            state = dict(id=uuid4().hex, route="/chat" if saved else "/ask", cache="off", pages=[])
+            trace_token = lens_trace.current.set(state)
+            draft_token = draft_sink.set(emit)
+            try:
+                result = chat_turn(query, Response()) if saved else ask(query)
+                trace = json.loads(lens_trace.finish(state, started, 200))
+                emit(dict(type="final", result=result, trace=trace))
+            except HTTPException as exc:
+                emit(dict(type="error", detail=exc.detail, status=exc.status_code))
+            except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+                return
+            except Exception:
+                emit(dict(type="error", detail="Request interrupted. Check history before retrying."))
+            finally:
+                draft_sink.reset(draft_token)
+                lens_trace.current.reset(trace_token)
+
+        async def worker():
+            async with send:
+                await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(worker)
+            async with receive:
+                async for event in receive:
+                    yield json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.post("/ask/stream")
+async def stream_ask(query: Query):
+    return stream_reply(query, False)
+
+
+@app.post("/chat/stream")
+async def stream_chat(query: ChatQuery):
+    return stream_reply(query, True)
 
 
 @app.get("/documents/{key}/chats")

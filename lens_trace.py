@@ -36,19 +36,24 @@ async def monitor(request, call_next):
     start = perf_counter()
     try:
         response = await call_next(request)
-        state["status"] = response.status_code
-        state["total"] = (perf_counter() - start) * 1000
-        if "search" in state:
-            state["retrieval"] = max(0, state.pop("search") - state.get("ranking", 0))
-        for key, value in state.items():
-            if isinstance(value, float):
-                state[key] = round(value, 3)
-        response.headers["X-Lens-Trace"] = json.dumps(state, separators=(",", ":"), allow_nan=False)
-        if os.getenv("LENS_TRACE_LOG") == "1":
-            log.info("lens %s", response.headers["X-Lens-Trace"])
+        response.headers["X-Lens-Trace"] = finish(state, start, response.status_code)
         return response
     finally:
         current.reset(token)
+
+
+def finish(state, start, status):
+    state["status"] = status
+    state["total"] = (perf_counter() - start) * 1000
+    if "search" in state:
+        state["retrieval"] = max(0, state.pop("search") - state.get("ranking", 0))
+    for key, value in state.items():
+        if isinstance(value, float):
+            state[key] = round(value, 3)
+    encoded = json.dumps(state, separators=(",", ":"), allow_nan=False)
+    if os.getenv("LENS_TRACE_LOG") == "1":
+        log.info("lens %s", encoded)
+    return encoded
 
 
 def record(hits):

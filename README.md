@@ -8,6 +8,20 @@ Project Lens runs locally. Search PDFs, Word documents, text and Markdown, use E
 
 ![Project Lens showing a scanned order and invoice with page citations for the coordinator, items, amount and deadline](docs/summary-v29.png)
 
+## Preview live drafts
+
+In **Ask**, enable **Generate with Ollama** and **Preview live draft** to see text as it arrives.
+The preview is off by default. It can contain unsupported claims or invalid citations. A retry
+clears the draft. Only the final result goes into saved chats and exports. Calculations,
+structured evidence checks and direct excerpts can skip the preview. Compare and summaries
+keep their existing behavior.
+
+POST to `/ask/stream` or `/chat/stream` with the usual Ask or Chat request body.
+Each line of the NDJSON response is a JSON object. A `start` event resets the preview,
+`delta` appends plain text, and `checking` clears it for verification. Use only the
+`final` event's `result` and `trace` for the completed response. Discard drafts on
+`error` or unexpected disconnection. Check saved history before retrying a dropped connection.
+
 ## Save a collection
 
 With local storage enabled, check the files you want and choose **Collections → Save selected**.

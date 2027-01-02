@@ -394,6 +394,7 @@ article[tabindex="-1"]:focus{outline:2px solid #168776;outline-offset:3px}
 <div class="row"><input type="text" aria-label="Question" placeholder="Ask about the projects…" autocomplete="off" required maxlength="500" minlength="2"><button class="primary">Ask ↑</button></div>
 <div id="contextBar" role="status" hidden></div>
 <div class="options"><label><input type="checkbox" id="generate" checked>Generate with Ollama</label>
+<label title="Drafts may change during citation checks"><input type="checkbox" id="liveDraft">Preview live draft</label>
 <select aria-label="Chat model" id="model"><option value="qwen2.5:7b">Qwen 2.5 7B</option><option value="llama3.2:3b">Llama 3.2 3B</option></select></div>
 </form></div></div>
 <div id="bench" hidden>
@@ -440,6 +441,7 @@ Built by Ali Hamza &nbsp; · &nbsp; <a href="https://github.com/AliHamzaraja/pro
 const $=s=>document.querySelector(s), out=$('section'), input=$('input[type=text]');
 const pick=$('#pick'), clearPDF=$('#clear'), file=$('#file'), notice=$('#notice');
 const modelPicker=$('#model'), generation=$('#generate');
+generation.addEventListener('change',()=>{$('#liveDraft').disabled=!generation.checked});
 const modelNames=Object.fromEntries(Array.from(modelPicker.options,o=>[o.value,o.text]));
 try{
   const saved=localStorage.getItem('lens.chatModel');
@@ -447,6 +449,7 @@ try{
 }catch{}
 modelPicker.onchange=()=>{
   generation.checked=true;
+  $('#liveDraft').disabled=false;
   try{localStorage.setItem('lens.chatModel',modelPicker.value)}catch{}
 };
 function labelFor(data){
@@ -645,7 +648,47 @@ function showTiming(t){
   line('Each group represents one matching file. Scores depend on the ranking method. Total includes server overhead.','small');
   line('Request ID '+t.id,'small');
 }
-async function request(url,options){
+async function readDraft(response,update){
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let pending='', draft='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      pending+=decoder.decode(value,{stream:!done});
+      const lines=pending.split('\n');
+      pending=lines.pop();
+      for(const line of lines){
+        if(!line.trim())continue;
+        const event=JSON.parse(line);
+        if(event.type==='start'){
+          draft='';
+          update(event.attempt===1?'Generating a draft…':'Retrying after citation checks…');
+        }else if(event.type==='delta'){
+          draft+=event.text;
+          update('Unverified draft · May change\n'+draft);
+        }else if(event.type==='checking'){
+          update('Checking citations…');
+        }else if(event.type==='error'){
+          throw Error(event.detail);
+        }else if(event.type==='final'){
+          if(event.trace)showTiming(event.trace);
+          return event.result;
+        }
+      }
+      if(done)throw Error('Connection interrupted. Check chat history before retrying.');
+    }
+  }finally{reader.releaseLock()}
+}
+
+async function request(url,options,update){
+  if(update&&$('#liveDraft').checked&&window.ReadableStream&&window.TextDecoder){
+    const stream=await fetch(url+'/stream',options);
+    if(!stream.ok){
+      const error=await stream.json();
+      throw Error(typeof error.detail==='string'?error.detail:'Check your question or file.');
+    }
+    return readDraft(stream,update);
+  }
   const response=await fetch(url,options);
   const trace=response.headers?.get?.('X-Lens-Trace');
   if(trace)showTiming(JSON.parse(trace));
@@ -1252,7 +1295,9 @@ $('form').onsubmit=async e=>{
     const save=!!doc?.saved;
     const result=await request(save?'/chat':'/ask',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({question:searchQuestion,generate,chat_model,...sourcePayload(),
-        ...(save?{original:question,chat_id:activeChat}:{})})});
+        ...(save?{original:question,chat_id:activeChat}:{})})},generate?text=>{
+        if(id===seq){reply.textContent=text;reveal(turn)}
+      }:null);
     if(id!==seq)return;
     if(save){
       refreshDocumentTypes();
