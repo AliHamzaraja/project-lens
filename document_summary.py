@@ -57,6 +57,9 @@ def candidates(doc):
 
 # Only format complete statements. Keep unfamiliar wording and caveats intact.
 FIELDS = (
+    ("Approved budget", r"approved budget[:\s]+([$£€] ?[\d,]+(?:\.\d{2})?)"),
+    ("Inspection date", r"(?:the )?site inspection took place on ([A-Za-z]+ \d{1,2},? \d{4})"),
+    ("Inspector found", r"(?:the )?inspector found (.+)"),
     ("Order number", r"(?:equipment |purchase |sales |work )?order(?: number)?[ :#]+([\w-]*\d[\w-]*)"),
     ("Invoice number", r"invoice(?: number)?[ :#]+([\w-]*\d[\w-]*)"),
     ("Project coordinator", r"(?:the )?project coordinator(?: is|:)? +([\w’' -]+)"),
@@ -127,7 +130,14 @@ def summarize(doc, select=None):
     for i in sorted(ids, key=lambda n: rows[n-1][0]):
         page, text = rows[i-1]
         sample |= bool(SAMPLE.match(text))
-        for label, value in format_excerpt(text, doc.page_lines[page]):
+        lines = doc.page_lines[page]
+        if getattr(doc, "name", "").lower().endswith((".md", ".markdown")) and lines:
+            marker = re.match(r"^#{1,6}\s+", lines[0])
+            if marker and text.startswith(lines[0]):
+                title = lines[0][marker.end():]
+                body = text[len(lines[0]):].strip()
+                text = title + (" — " + body if body else "")
+        for label, value in format_excerpt(text, lines):
             item = dict(page=page, text=value, ocr=page in doc.ocr_pages)
             if label:
                 item["label"] = label

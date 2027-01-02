@@ -15,6 +15,7 @@ import pdf_search
 import pdf_rank
 import lens_trace
 import pdf_ocr
+import text_formats
 import pdf_evidence
 import pdf_group
 import pdf_math
@@ -776,7 +777,7 @@ class PdfGroup:
                 continue
             for hit in passages:
                 hit.update(document_id=key, filename=self.labels[key],
-                           title=f"{self.labels[key]} · Page {hit['page']}")
+                           title=f"{self.labels[key]} · {'Section' if hit.get('section') else 'Page'} {hit['page']}")
             groups.append(passages)
         ranked = (pdf_rank.order(question, groups, rank=options["rank"])
                   if "rank" in options else pdf_rank.order(question, groups))
@@ -856,7 +857,44 @@ def document_overview(query: SummaryRequest):
             return None
 
     result = document_summary.summarize(doc, select if query.chat_model else None)
-    return dict(result, filename=doc.name, image=doc.is_image, document_id=query.document_id)
+    return dict(result, filename=doc.name, image=doc.is_image, document_id=query.document_id,
+                sectioned=getattr(doc, "sectioned", False))
+
+
+@app.get("/documents/{key}/sections/{number}")
+def document_section(key: str, number: int):
+    if "~" in key:
+        raise HTTPException(404, "Choose one file.")
+    doc = active_pdf(key)
+    if not getattr(doc, "sectioned", False) or number not in doc.page_lines:
+        raise HTTPException(404, "Section unavailable.")
+    return dict(name=doc.name, section=number, text="\n".join(doc.page_lines[number]))
+
+
+class CollectionRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    document_ids: list[str] = Field(min_length=1)
+
+
+@app.get("/collections")
+def list_collections():
+    return saved_library().collections()
+
+
+@app.post("/collections")
+def create_collection(value: CollectionRequest):
+    return saved_library().save_collection(value.name, value.document_ids)
+
+
+@app.put("/collections/{ident}")
+def replace_collection(ident: int, value: CollectionRequest):
+    return saved_library().save_collection(value.name, value.document_ids, ident)
+
+
+@app.delete("/collections/{ident}")
+def delete_collection(ident: int):
+    saved_library().delete_collection(ident)
+    return {"deleted": True}
 
 
 @app.get("/documents")
@@ -868,9 +906,12 @@ def list_documents():
 def original_pdf(key: str):
     if not LIBRARY:
         raise HTTPException(404, "Document storage is disabled.")
-    raw = LIBRARY.original(key)
+    raw, name = LIBRARY.original(key, with_name=True)
+    suffix = text_formats.suffix(name)
     mime = pdf_ocr.image_type(raw) or "application/pdf"
     extension = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf"}[mime]
+    if suffix in text_formats.MIME:
+        mime, extension = text_formats.MIME[suffix], suffix[1:]
     return Response(raw, media_type=mime, headers={
         "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="document.{extension}"',
         "X-Content-Type-Options": "nosniff"})
@@ -888,6 +929,8 @@ def upload(file: UploadFile):
         if not image or image != {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}.get(suffix):
             raise HTTPException(422, "Image contents must match the JPG, JPEG or PNG extension.")
         name = path.stem[:120-len(suffix)] + path.suffix
+    elif suffix in text_formats.MIME:
+        name = path.stem[:120-len(suffix)] + suffix
     else:
         name = path.name[:120]
     if LIBRARY:
@@ -924,14 +967,14 @@ def ask_pdf(query):
 
 def _ask_pdf(query):
     doc = active_pdf(query.document_id)
-    unknown = "I couldn't find enough evidence in this PDF."
+    unknown = "I couldn't find enough evidence in this document."
     try:
         hits = search_pdf(doc, query.question, query.retrieval)
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         raise HTTPException(503, "Embedding service unavailable.")
     if isinstance(doc, PdfGroup):
         if not hits:
-            return dict(mode="abstained", answer=salary_notice(query.question) or "No matching passages in the selected PDFs.", sources=[])
+            return dict(mode="abstained", answer=salary_notice(query.question) or "No matching passages in the selected documents.", sources=[])
         result = dict(mode="search", answer="Matching passages", sources=hits)
         if query.generate:
             try:
@@ -950,7 +993,7 @@ def _ask_pdf(query):
                 if salary:
                     result["answer"] = salary
                     return result
-                result["answer"] = "Could not verify an answer across the selected PDFs."
+                result["answer"] = "Could not verify an answer across the selected documents."
         if doc.missing:
             result["missing"] = list(doc.missing)
             # Keep the historical /ask text for API clients. Chat renders coverage separately.
