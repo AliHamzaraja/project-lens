@@ -1,10 +1,10 @@
 # Project Lens
 
-**Ask questions about your documents and check each answer against the original page or image.**
+**Ask questions about your documents and check each answer against the source page, image or text section.**
 
 Project Lens runs locally. Search PDFs, Word documents, text and Markdown, use English OCR for scans and images, or compare Qwen and Llama on the same passages.
 
-[Quick start](#quick-start) · [OCR setup](OCR_EVAL.md) · [Evaluation](#evaluation-results) · [Architecture](#architecture) · [API](#api) · [v2.9 release notes](RELEASE-v2.9.0.md)
+[Quick start](#quick-start) · [OCR setup](OCR_EVAL.md) · [Evaluation](#evaluation-results) · [Architecture](#architecture) · [API](#api) · [v2.10 release notes](RELEASE-v2.10.0.md)
 
 ![Project Lens showing a scanned order and invoice with page citations for the coordinator, items, amount and deadline](docs/summary-v29.png)
 
@@ -74,7 +74,7 @@ python -m uvicorn app:app --port 8003
 
 Open [Project Lens](http://127.0.0.1:8003). Choose either source and uncheck **Generate with Ollama** to run a keyword search.
 
-- **Upload file** or drop a text-based PDF onto the page. Ask about a term in the document. Expand the results to open the matching pages.
+- **Upload file** or drop a text PDF, DOCX, TXT or Markdown file onto the page. Ask about a term in the document. Expand the results to open the matching pages or sections.
 - **Try a demo** searches [12 saved passages](notes.json) from four machine learning projects. Ask **Why did JSON parsing failures decrease?** The matching note describes how a longer sequence limit reduced truncation. Failures fell from 8 to 3 across 84 prompts.
 
 Only the selected source is searched. The demo links to the original GitHub projects and uses a local snapshot of their results.
@@ -100,11 +100,11 @@ EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python -m uvicorn app:app --por
 **Docker Desktop on Mac (temporary session)** · The container includes Python and the app dependencies. Ollama runs on the Mac.
 
 ```bash
-docker build -t project-lens:v2.9.0 .
+docker build -t project-lens:v2.10.0 .
 docker run --rm -p 127.0.0.1:8003:8000 \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
   -e EMBED_MODEL=embeddinggemma \
-  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.9.0
+  -e CHAT_MODEL=qwen2.5:7b project-lens:v2.10.0
 ```
 
 Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls **Ask** and remembers your selection. **Compare models** always requests both chat models when search finds evidence.
@@ -113,23 +113,23 @@ Omit the `EMBED_MODEL` setting for keyword retrieval. The chat dropdown controls
 
 ![Project Lens library with an invoice image, an order image and a scanned PDF alongside the upload area](docs/home-v29.png)
 
-The screenshot shows the [OCR configuration](OCR_EVAL.md). The standard Docker command below supports text PDFs.
+The screenshot shows the [OCR configuration](OCR_EVAL.md). The standard Docker command below supports text PDFs, DOCX, TXT and Markdown.
 
 With Docker Desktop and Ollama running on your Mac, stop any other Project Lens server using the same data folder. Run these commands from the project root.
 
 ```bash
 mkdir -p data/library data/chroma
-docker build -t project-lens:v2.9.0 .
+docker build -t project-lens:v2.10.0 .
 docker run --rm --name project-lens-dev -p 127.0.0.1:8003:8000 \
   -v "$(pwd)/data:/app/data" \
   -e DOCUMENT_DIR=/app/data/library -e CHROMA_DIR=/app/data/chroma \
   -e OLLAMA_URL=http://host.docker.internal:11434 \
-  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.9.0
+  -e EMBED_MODEL=embeddinggemma -e CHAT_MODEL=qwen2.5:7b project-lens:v2.10.0
 ```
 
 For Python, add `DOCUMENT_DIR=./data/library` to the environment settings in the next section. Use one worker and one runtime at a time. Leave both storage variables unset for automated tests.
 
-1. Upload one or more text PDFs. Each file has its own 10 MB and 100 page limit. A file previously used only for caching needs one upload to save its original.
+1. Upload one or more documents. Each file has a 10 MiB limit. PDFs can have up to 100 pages. A file previously used only for caching needs one upload to save its original.
 2. Choose **Close file** to return to the library. Restart the server, refresh and click a PDF title. The first question rebuilds the in-memory search index from the stored file and reuses matching embeddings.
 3. Select a citation to check its page. For several PDFs, tick their boxes and click **Use selected**. Both Ask and Compare models use the active selection. Reopen the same selection in any order and choose **View comparison history** to recover results and ratings. In **Ask**, the most recently updated chat opens automatically. Use the chat menu to switch conversations. Choose **Rename** to edit the saved title. Press Enter to save or Escape to cancel. Removing a name with × temporarily excludes it from follow-up context. Reopening the conversation restores context from the saved answer. **New chat** starts a blank conversation and saves it after the first response. **Delete chat** removes only that conversation after confirmation. Deleting a PDF removes all chats involving it.
 4. Uploading identical bytes under another name opens the existing entry. Different contents with the same name create separate entries.
@@ -147,7 +147,7 @@ With the library enabled, send a list of saved IDs in `document_ids` to `/ask` o
 
 **Export chat** downloads the open conversation as Markdown for reading or JSON for further analysis. Each turn includes the question, answer, timestamp, response duration, model when available, and numbered source references. Markdown shows the search wording when it changed. JSON keeps both wordings. The download omits raw source passages, but answers may quote sensitive text. Deleting a chat leaves downloaded files in place.
 
-The SQLite file in `DOCUMENT_DIR` holds unencrypted PDF originals, metadata, comparisons and chats, including questions, rewritten searches, model responses, source passages and timestamps. Anyone with server access can read or delete these chats. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted PDFs only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
+The SQLite file in `DOCUMENT_DIR` holds unencrypted original files, collections, metadata, comparisons and chats, including questions, rewritten searches, model responses, source passages and timestamps. Anyone with server access can read or delete these chats. Anyone who can access this server can list, read and delete saved documents. Keep the app on localhost and the data directory private. Use trusted files only. The default `data/` folder is excluded from Git and Docker builds. Omitting `DOCUMENT_DIR` disables the library and keeps existing saved files on disk.
 
 ### Reuse PDF embeddings without saving originals
 
@@ -159,7 +159,7 @@ CHROMA_DIR=./data/chroma EMBED_MODEL=embeddinggemma CHAT_MODEL=qwen2.5:7b python
 
 Upload a text PDF and look for **Embeddings saved locally**. Stop the server without removing the PDF. Restart with the same command, refresh the page and select the same file. **Saved embeddings reused** means Project Lens skipped PDF embedding. It still parses the PDF, rebuilds keyword search and embeds new questions. The demo notes are indexed separately at startup.
 
-ChromaDB stores vectors, page and chunk positions, and content fingerprints on disk. Treat this directory as private. The cache does not save the original PDF or passage text. The app checks file contents, passage fingerprints and the embedding model name before reuse. Keep the model version fixed or choose a fresh directory when replacing a model under the same name. The existing hybrid ranker still scores the vectors in memory.
+ChromaDB stores vectors, page and chunk positions, and content fingerprints on disk. Treat this directory as private. The cache does not save the original file or passage text. The app checks file contents, passage fingerprints and the embedding model name before reuse. Keep the model version fixed or choose a fresh directory when replacing a model under the same name. The existing hybrid ranker still scores the vectors in memory.
 
 After a restart, the first search of a saved PDF rebuilds its index from the stored original. Chroma reuses the PDF vectors if all passage fingerprints match. Otherwise the app embeds that PDF again when embeddings are enabled. Library counts reflect the last successful build and may need a refresh in an open tab. Saved comparisons retain their original results. No re-upload or cache deletion is required for library PDFs.
 
@@ -262,16 +262,16 @@ The sample reports are outside the repository. These observations describe answe
 
 ### How a saved follow-up works
 
-The browser uses names supported by the previous turn’s citations to clarify a question. The selected PDFs supply the evidence for the new answer. Compare runs independently.
+The browser uses names supported by the previous turn’s citations to clarify a question. The selected files supply the evidence for the new answer. Compare runs independently.
 
 ```mermaid
 flowchart TD
-    DB["SQLite chats for this PDF selection"] -->|Reopen| C["Restore names from cited evidence"]
+    DB["SQLite chats for this file selection"] -->|Reopen| C["Restore names from cited evidence"]
     C --> Q{"Does the question need a name?"}
-    Q -->|No| R["Search selected PDFs"]
+    Q -->|No| R["Search selected files"]
     Q -->|One clear match| W["Rewrite the question with the name"]
     Q -->|Several matches| U["Ask the user to choose"]
-    Q -->|No context| L["Look up candidates in PDF passages"]
+    Q -->|No context| L["Look up candidates in document passages"]
     L -->|Candidates found| U
     L -->|No candidates| O["Keep original wording"]
     U -->|Choose names| W
@@ -288,8 +288,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    P["PDF upload"] --> C["Extract text and split each page"]
-    C --> K["TF-IDF or BM25 per PDF"]
+    P["Document upload"] --> C["Extract passages from pages, images or sections"]
+    C --> K["TF-IDF or BM25 per file"]
     K --> R["Keyword scores or hybrid fusion"]
     UI["Retrieval settings per request"] --> K
     UI --> R
@@ -297,7 +297,7 @@ flowchart TD
     C -->|Optional| Vectors["Chroma embedding cache"]
     Vectors --> R
     P -->|Optional| DB["SQLite document library"]
-    DB -->|Reopen PDFs| C
+    DB -->|Reopen files| C
     R --> G["Interleave, use coverage or rerank with MiniLM"]
     N["Demo notes"] --> DSearch["Demo search"]
     DSearch --> S
@@ -348,18 +348,21 @@ Open [FastAPI’s interactive docs](http://127.0.0.1:8003/docs) while the server
 | `POST /documents/{key}/chats/search` | Send a JSON `query` (1–200 characters) to find matching chat titles and IDs for this exact selection. |
 | `PATCH /documents/{key}/chats/{chat_id}` | Rename a chat with a nonblank JSON `title` of 1–90 characters. |
 | `DELETE /documents/{key}/chats/{chat_id}` | Delete one chat and return the latest remaining conversation. |
+| `GET /collections` and `POST /collections` | List or create [saved collections](#save-a-collection). |
+| `PUT /collections/{id}` and `DELETE /collections/{id}` | Replace a collection or remove it while preserving files. |
+| `POST /ask/stream` and `POST /chat/stream` | [Stream draft events](#preview-live-drafts) followed by a final result or error. |
 | `POST /ask` | Send a question. Set `generate` to true for an answer and optionally pass `chat_model`. |
 | `POST /compare` | Retrieve once and return both model outcomes, timings and shared evidence. |
 | `GET /documents` | Return library availability and saved document metadata. |
-| `GET /documents/{key}/file` | Retrieve the original PDF when the library is enabled. |
+| `GET /documents/{key}/file` | Retrieve the original file when the library is enabled. |
 | `GET /documents/{key}/comparisons` | List saved comparisons in insertion order. |
 | `PATCH /documents/{key}/comparisons/{entry}` | Save a model rating. |
 | `DELETE /documents/{key}/comparisons` | Clear only the current selection’s history. |
-| `DELETE /documents/{key}` | Delete the saved PDF and matching vectors, or remove the temporary index in session mode. |
+| `DELETE /documents/{key}` | Delete the saved file and matching vectors, or remove the temporary index in session mode. |
 
 For `POST /compare`, set `table_citation` to `auto` for assisted citations on supported table and arithmetic questions. The API defaults to `model` for backward compatibility. The web interface defaults to Automatic.
 
-Include `document_id` in either question endpoint to search only that PDF. Omit it to search project notes.
+Include `document_id` in either question endpoint to search only that document. Omit it to search project notes.
 
 ```bash
 curl -s http://127.0.0.1:8003/compare \
@@ -373,13 +376,17 @@ Run the offline suite in the Python environment.
 
 ```bash
 env -u EMBED_MODEL python -m unittest -v
+node --test ask_context.test.cjs
+python smoke_v210.py
 ```
+
+The smoke check uses a temporary library and simulated model output. For a live check, enable **Preview live draft**, ask a question with Ollama running and open the final citation. On Docker Desktop for Mac, run `sh docker-v210.sh check` with the [OCR and neural prerequisites](OCR_EVAL.md).
 
 The tests cover [PDF arithmetic](test_pdf_math.py), [table extraction and citations](test_pdf_tables.py), [source independence](test_document_independence.py), [answer quality](test_answer_quality.py), [financial evidence checks](test_evidence.py), [portfolio answers](test_app.py), [PDF handling](test_pdf.py), [PDF retrieval](test_retrieval.py) and [model comparison](test_compare.py). [GitHub Actions](.github/workflows/check.yml) runs the suite on pushes and pull requests. Tests mock model calls. Live answer quality and latency require a separate run.
 
 - Upload trusted, unencrypted PDFs with selectable text. Limits are 10 MiB, 100 pages and 500 chunks. For scans and images enable [local OCR](OCR_EVAL.md).
 - Use one server worker. The process keeps up to four document indexes in memory. The document library can reopen indexes evicted from memory. Restarting clears active document sessions. An optional ChromaDB cache preserves PDF embeddings. Refreshing the tab loses the active ID but can leave the index cached. Uploads may temporarily spool to disk.
-- PDF Ask can resolve a single English personal pronoun using names from the last cited answer. Compare runs remain independent. Reopen the exact saved PDF selection after a refresh to resume Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes only the current selection’s comparisons. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
+- PDF Ask can resolve a single English personal pronoun using names from the last cited answer. Compare runs remain independent. Reopen the exact saved file selection after a refresh to resume Ask chats. Library comparisons include questions, results, passages, timings and ratings in the same local SQLite file. Clear results deletes only the current selection’s comparisons. Deleting the PDF also deletes its history. Older unsaved sessions cannot be recovered automatically.
 - Keep the service on localhost. It has no authentication or rate limiting. When enabled, embeddings and generation send text to the configured Ollama host.
 
 ### Conversational memory benchmark

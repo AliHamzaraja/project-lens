@@ -20,6 +20,6 @@ Character and word error rates divide total edit distance by total reference cha
 
 ## Docker Desktop
 
-Build only the OCR image with `docker build --target ocr -t project-lens:v2.9.0-ocr .`. For all three images use `sh docker-v29.sh check`. The OCR and standard runtime tests run without networking. The neural check requires a cached MiniLM snapshot (RERANK_MODEL) and Ollama serving embeddinggemma on the host. Builds need package downloads on a cold cache.
+Build only the OCR image with `docker build --target ocr -t project-lens:v2.10.0-ocr .`. For all three images use `sh docker-v210.sh check`. The OCR and standard runtime tests run without networking. The neural check requires a cached MiniLM snapshot (RERANK_MODEL) and Ollama serving embeddinggemma on the host. Builds need package downloads on a cold cache.
 
-After building, `sh docker-v29.sh start` runs the OCR image on localhost port 8009 using the separate lens-v29-data volume. Stop any server on that port first. This launch uses host Ollama with embeddinggemma and qwen2.5:7b. It does not enable neural reranking.
+After building, `sh docker-v210.sh start` runs the OCR image on localhost port 8010 using the separate lens-v210-data volume. Stop any server on that port first. This launch uses host Ollama with embeddinggemma and qwen2.5:7b. It does not enable neural reranking.
